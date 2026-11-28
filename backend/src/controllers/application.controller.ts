@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import type { NextFunction, Request, Response } from "express";
 import type { ApplicationStatus } from "../constants/applicationStatus";
 import type { AuthRequest } from "../middleware/auth.middleware";
+import { logAuditEvent } from "../middleware/auditLog.middleware";
 import {
   createApplication,
   getAllApplications,
@@ -37,6 +38,34 @@ type PublicApplicationBody = {
   verificationCode?: unknown;
 };
 
+const logApplicationAuditEvent = async (
+  req: AuthRequest,
+  options: Parameters<typeof logAuditEvent>[1]
+): Promise<void> => {
+  const authenticatedUser = req.user;
+
+  if (!authenticatedUser) {
+    try {
+      await logAuditEvent(req, options);
+    } catch (error: unknown) {
+      console.error("Application audit logging failed:", error);
+    }
+    return;
+  }
+
+  const auditRequest = Object.assign(req, {
+    user: { _id: authenticatedUser.userId },
+  });
+
+  try {
+    await logAuditEvent(auditRequest, options);
+  } catch (error: unknown) {
+    console.error("Application audit logging failed:", error);
+  } finally {
+    req.user = authenticatedUser;
+  }
+};
+
 const createApplicationErrors = new Set([
   "Invalid application submission",
   "Invalid candidate ID",
@@ -64,7 +93,7 @@ const applicationStatusErrors = new Set([
 ]);
 
 export const createApplicationController = async (
-  req: Request<unknown, unknown, PublicApplicationBody>,
+  req: AuthRequest & Request<unknown, unknown, PublicApplicationBody>,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
@@ -99,6 +128,13 @@ export const createApplicationController = async (
       candidateId,
       jobId,
       verificationCode,
+    });
+
+    await logApplicationAuditEvent(req, {
+      action: "CREATE",
+      module: "APPLICATION",
+      description: "Application submitted successfully",
+      entityId: application._id.toString(),
     });
 
     res.status(201).json({
@@ -289,6 +325,13 @@ export const updateApplicationStatusController = async (
       access,
       remarks
     );
+
+    await logApplicationAuditEvent(req, {
+      action: "STATUS_CHANGE",
+      module: "APPLICATION",
+      description: "Application status updated successfully",
+      entityId: id,
+    });
 
     res.status(200).json({
       success: true,

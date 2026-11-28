@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 import type { NextFunction, Request, Response } from "express";
+import type { AuthRequest } from "../middleware/auth.middleware";
+import { logAuditEvent } from "../middleware/auditLog.middleware";
 import * as clientService from "../services/client.service";
 
 const notFoundMessages = new Set(["Client not found"]);
@@ -73,9 +75,37 @@ const validateClientId = (id: string, res: Response): boolean => {
   return true;
 };
 
+const logClientAuditEvent = async (
+  req: AuthRequest,
+  options: Parameters<typeof logAuditEvent>[1]
+): Promise<void> => {
+  const authenticatedUser = req.user;
+
+  if (!authenticatedUser) {
+    try {
+      await logAuditEvent(req, options);
+    } catch (error: unknown) {
+      console.error("Client audit logging failed:", error);
+    }
+    return;
+  }
+
+  const auditRequest = Object.assign(req, {
+    user: { _id: authenticatedUser.userId },
+  });
+
+  try {
+    await logAuditEvent(auditRequest, options);
+  } catch (error: unknown) {
+    console.error("Client audit logging failed:", error);
+  } finally {
+    req.user = authenticatedUser;
+  }
+};
+
 // Create Client
 export const createClientController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
@@ -92,6 +122,13 @@ export const createClientController = async (
     }
 
     const client = await clientService.createClient(req.body);
+
+    await logClientAuditEvent(req, {
+      action: "CREATE",
+      module: "CLIENT",
+      description: "Client created successfully",
+      entityId: client._id.toString(),
+    });
 
     return res.status(201).json({
       success: true,
@@ -147,7 +184,7 @@ export const getClientByIdController = async (
 
 // Update Client
 export const updateClientController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
@@ -174,6 +211,13 @@ export const updateClientController = async (
       req.body
     );
 
+    await logClientAuditEvent(req, {
+      action: "UPDATE",
+      module: "CLIENT",
+      description: "Client updated successfully",
+      entityId: client._id.toString(),
+    });
+
     return res.status(200).json({
       success: true,
       message: "Client updated successfully",
@@ -186,7 +230,7 @@ export const updateClientController = async (
 
 // Update Client Status
 export const updateClientStatusController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
@@ -201,6 +245,14 @@ export const updateClientStatusController = async (
       req.body.status
     );
 
+    await logClientAuditEvent(req, {
+      action: "STATUS_CHANGE",
+      module: "CLIENT",
+      description: "Client status updated successfully",
+      entityId: client._id.toString(),
+      metadata: { status: client.status },
+    });
+
     return res.status(200).json({
       success: true,
       message: "Client status updated successfully",
@@ -213,7 +265,7 @@ export const updateClientStatusController = async (
 
 // Delete Client
 export const deleteClientController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
@@ -224,6 +276,13 @@ export const deleteClientController = async (
     }
 
     const client = await clientService.deleteClient(id);
+
+    await logClientAuditEvent(req, {
+      action: "DELETE",
+      module: "CLIENT",
+      description: "Client deleted successfully",
+      entityId: client._id.toString(),
+    });
 
     return res.status(200).json({
       success: true,

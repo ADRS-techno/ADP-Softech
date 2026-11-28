@@ -1,6 +1,8 @@
 
 import { Request, Response } from "express";
 import { loginUser, createRecruiter } from "../services/auth.service";
+import { logAuditEvent } from "../middleware/auditLog.middleware";
+import type { AuthRequest } from "../middleware/auth.middleware";
 
 // Login controller
 export const loginController = async (
@@ -9,6 +11,19 @@ export const loginController = async (
 ): Promise<void> => {
   try {
     const result = await loginUser(req.body);
+
+    const auditRequest = Object.assign(req, {
+      user: {
+        _id: result.user.id.toString(),
+        name: result.user.name,
+        email: result.user.email,
+      },
+    });
+    await logAuditEvent(auditRequest, {
+      action: "LOGIN",
+      module: "AUTH",
+      description: "User logged in successfully",
+    });
 
     res.status(200).json({
       success: true,
@@ -33,11 +48,29 @@ export const loginController = async (
 
 // Create Recruiter controller
 export const createRecruiterController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
     const recruiter = await createRecruiter(req.body);
+
+    const authenticatedUser = req.user;
+    if (authenticatedUser) {
+      const auditRequest = Object.assign(req, {
+        user: { _id: authenticatedUser.userId },
+      });
+
+      try {
+        await logAuditEvent(auditRequest, {
+          action: "CREATE",
+          module: "USER",
+          description: "Recruiter created successfully",
+          entityId: recruiter.id.toString(),
+        });
+      } finally {
+        req.user = authenticatedUser;
+      }
+    }
 
     res.status(201).json({
       success: true,

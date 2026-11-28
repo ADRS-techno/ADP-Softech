@@ -11,7 +11,14 @@ import applicationRoutes from "./routes/application.routes";
 import applicationNoteRoutes from "./routes/applicationNote.routes";
 import applicationStatusHistoryRoutes from "./routes/applicationStatusHistory.routes";
 import dashboardRoutes from "./routes/dashboard.routes";
+import resumeRoutes from "./routes/resume.routes";
 import errorMiddleware from "./middleware/error.middleware";
+import reportsRoutes from "./routes/reports.routes";
+import roleRoutes from "./routes/role.routes";
+import systemSettingRoutes from "./routes/systemSetting.routes";
+import websiteContentRoutes from "./routes/websiteContent.routes";
+import auditLogRoutes from "./routes/auditLog.routes";
+
 const app: Application = express();
 
 
@@ -72,6 +79,23 @@ app.use("/api/application-status-history", applicationStatusHistoryRoutes);
 
 // dashboard
 app.use("/api/dashboard", dashboardRoutes);
+
+// reports
+app.use("/api/reports", reportsRoutes);
+
+// Role routes
+app.use("/api/roles", roleRoutes);
+
+app.use("/api/super-admin/settings", systemSettingRoutes);
+
+// Auditlog
+app.use("/api/super-admin/audit-logs", auditLogRoutes);
+
+// Website Content routes
+app.use("/api/website-content", websiteContentRoutes);
+
+// resume routes
+app.use("/api/resumes", resumeRoutes);
 
 app.use(errorMiddleware);
 
