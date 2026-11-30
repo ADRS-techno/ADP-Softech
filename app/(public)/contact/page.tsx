@@ -39,8 +39,8 @@ export default function ContactPage() {
                 </p>
                 <p>
                   Phone:{" "}
-                  <a href="tel:+919876543210" className="font-semibold text-[#07394B] underline">
-                    +91 98765 43210
+                  <a href="tel:+919244522526" className="font-semibold text-[#07394B] underline">
+                    +91 92445 22526
                   </a>
                 </p>
                 <p>Locations: India | Global Delivery</p>

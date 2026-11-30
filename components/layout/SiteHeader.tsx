@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { BrandMark } from "@/components/layout/BrandMark";
 
 export function BrandLogo() {
   return (
@@ -12,35 +13,7 @@ export function BrandLogo() {
       aria-label="ADP Softech - Home"
     >
       {/* Brand Icon Mark in Exact Blue-Teal Palette */}
-      <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#14B8C4] via-[oklch(39.8%_0.07_227.392)] to-[#07394B] p-1.5 shadow-md">
-        <svg
-          viewBox="0 0 32 32"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="h-full w-full"
-          aria-hidden="true"
-        >
-          {/* Stylized Modern 'A' Mark */}
-          <path
-            d="M6 24L16 6L26 24"
-            stroke="white"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M10 18H22"
-            stroke="#14B8C4"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-          <path
-            d="M16 6L20 18H12L16 6Z"
-            fill="#DCEFF5"
-            fillOpacity="0.4"
-          />
-        </svg>
-      </div>
+      <BrandMark className="h-10 w-10 rounded-xl p-1.5 shadow-md" />
 
       <div className="flex flex-col">
         <span className="text-xl font-extrabold tracking-tight text-[#152B38] leading-tight">

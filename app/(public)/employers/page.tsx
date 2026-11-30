@@ -70,7 +70,7 @@ export default function EmployersPage() {
                 📧 <a href="mailto:info@adpsoftech.com" className="underline">info@adpsoftech.com</a>
               </p>
               <p className="mt-1 font-semibold text-[#07394B]">
-                📞 <a href="tel:+919876543210" className="underline">+91 98765 43210</a>
+                📞 <a href="tel:+919244522526" className="underline">+91 92445 22526</a>
               </p>
             </div>
           </aside>
