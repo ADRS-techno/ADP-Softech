@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import type { NextFunction, Response } from "express";
 import type { AuthRequest } from "../middleware/auth.middleware";
+import { logAuditEvent } from "../middleware/auditLog.middleware";
 import {
   createJob,
   getAllJobs,
@@ -100,6 +101,24 @@ const getJobAccessContext = (
   };
 };
 
+const logJobAuditEvent = async (
+  req: AuthRequest,
+  options: Parameters<typeof logAuditEvent>[1]
+): Promise<void> => {
+  const authenticatedUser = req.user;
+  if (!authenticatedUser) return;
+
+  const auditRequest = Object.assign(req, {
+    user: { _id: authenticatedUser.userId },
+  });
+
+  try {
+    await logAuditEvent(auditRequest, options);
+  } finally {
+    req.user = authenticatedUser;
+  }
+};
+
 // Create Job
 export const createJobController = async (
   req: AuthRequest,
@@ -121,6 +140,13 @@ export const createJobController = async (
     }
 
     const job = await createJob(req.body, access);
+
+    await logJobAuditEvent(req, {
+      action: "CREATE",
+      module: "JOB",
+      description: "Job created successfully",
+      entityId: job._id.toString(),
+    });
 
     res.status(201).json({
       success: true,
@@ -216,6 +242,13 @@ export const updateJobController = async (
 
     const job = await updateJob(id, req.body, access);
 
+    await logJobAuditEvent(req, {
+      action: "UPDATE",
+      module: "JOB",
+      description: "Job updated successfully",
+      entityId: job._id.toString(),
+    });
+
     res.status(200).json({
       success: true,
       message: "Job updated successfully",
@@ -244,6 +277,13 @@ export const updateJobStatusController = async (
     }
 
     const job = await updateJobStatus(id, req.body.status, access);
+
+    await logJobAuditEvent(req, {
+      action: "STATUS_CHANGE",
+      module: "JOB",
+      description: "Job status updated successfully",
+      entityId: job._id.toString(),
+    });
 
     res.status(200).json({
       success: true,
@@ -278,6 +318,13 @@ export const updateJobPublicationController = async (
       access
     );
 
+    await logJobAuditEvent(req, {
+      action: "UPDATE",
+      module: "JOB",
+      description: `Job ${job.isPublished ? "published" : "unpublished"} successfully`,
+      entityId: job._id.toString(),
+    });
+
     res.status(200).json({
       success: true,
       message: `Job ${
@@ -308,6 +355,13 @@ export const deleteJobController = async (
     }
 
     const job = await deleteJob(id, access);
+
+    await logJobAuditEvent(req, {
+      action: "DELETE",
+      module: "JOB",
+      description: "Job deleted successfully",
+      entityId: job._id.toString(),
+    });
 
     res.status(200).json({
       success: true,
