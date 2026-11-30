@@ -4,6 +4,8 @@ import { fileTypeFromBuffer } from "file-type";
 
 const storage = multer.memoryStorage();
 
+const MAX_RESUME_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+
 const allowedMimeTypes = [
   "application/pdf",
   "application/msword",
@@ -21,6 +23,10 @@ const fileFilter: multer.Options["fileFilter"] = (_req, file, callback) => {
 export const resumeUpload = multer({
   storage,
   fileFilter,
+  limits: {
+    fileSize: MAX_RESUME_FILE_SIZE,
+    files: 1,
+  },
 }).single("resume");
 
 export const validateResumeFileContent = async (buffer: Buffer) => {

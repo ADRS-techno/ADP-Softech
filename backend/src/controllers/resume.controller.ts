@@ -1,4 +1,3 @@
-
 import type { Response, NextFunction } from "express";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { validateResumeFileContent } from "../middleware/resumeUpload.middleware";
@@ -6,6 +5,8 @@ import {
   getCandidateResumes,
   getLatestResume,
   getResumeVersionHistory,
+  getResumeDownloadUrl,
+  uploadCandidateResume,
 } from "../services/resume.service";
 
 export const getCandidateResumesController = async (
@@ -89,16 +90,55 @@ export const uploadResumeController = async (
       return;
     }
 
+    const candidateId = String(req.params.candidateId);
+    const access = req.user!;
+
     const detectedFile = await validateResumeFileContent(file.buffer);
+
+    // Upload resume to Cloudinary and save metadata in MongoDB
+    const resume = await uploadCandidateResume(
+      candidateId,
+      file,
+      access
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Resume uploaded successfully",
+      resume: {
+        id: resume._id,
+        candidate: resume.candidate,
+        originalFileName: resume.originalFileName,
+        mimeType: detectedFile.mime,
+        fileSize: resume.fileSize,
+        version: resume.version,
+        uploadedAt: resume.uploadedAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+export const downloadResumeController = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const candidateId = String(req.params.candidateId);
+    const resumeId = String(req.params.resumeId);
+    const access = req.user!;
+
+    const result = await getResumeDownloadUrl(
+      candidateId,
+      resumeId,
+      access
+    );
 
     res.status(200).json({
       success: true,
-      message: "Resume file validated successfully",
-      file: {
-        originalFileName: file.originalname,
-        mimeType: detectedFile.mime,
-        fileSize: file.size,
-      },
+      message: "Resume download URL generated successfully",
+      resume: result,
     });
   } catch (error) {
     next(error);
