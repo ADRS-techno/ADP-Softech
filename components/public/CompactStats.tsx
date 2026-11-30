@@ -23,8 +23,8 @@ export function CompactStats() {
     const setFinalValues = () => {
       hasCompletedRef.current = true;
       setCounts({
-        placed: 500,
-        partners: 120,
+        placed: 100,
+        partners: 50,
         countries: 15,
       });
     };
@@ -52,8 +52,8 @@ export function CompactStats() {
         const easedProgress = 1 - Math.pow(1 - progress, 3);
 
         setCounts((prev) => {
-          const nextPlaced = Math.round(500 * easedProgress);
-          const nextPartners = Math.round(120 * easedProgress);
+          const nextPlaced = Math.round(100 * easedProgress);
+          const nextPartners = Math.round(50 * easedProgress);
           const nextCountries = Math.round(15 * easedProgress);
 
           if (
