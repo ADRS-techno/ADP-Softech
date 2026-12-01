@@ -1,31 +1,16 @@
 {
   "name": "adp-softech",
-  "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
-  },
-  "dependencies": {
-    "@hookform/resolvers": "^7.0.9",
-    "fflate": "^0.8.3",
-    "next": "16.4.6",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-hook-form": "^7.92.0",
-    "recharts": "^3.11.2",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "16.4.6",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "dev:frontend": "npm run dev --workspace adp-softech-frontend",
+    "dev:backend": "npm run dev --workspace adp-softech-backend",
+    "build:frontend": "npm run build --workspace adp-softech-frontend",
+    "build:backend": "npm run build --workspace adp-softech-backend",
+    "lint:frontend": "npm run lint --workspace adp-softech-frontend",
+    "test:backend": "npm run test --workspace adp-softech-backend"
   }
 }

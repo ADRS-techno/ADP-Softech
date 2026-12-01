@@ -289,6 +289,23 @@ test("health endpoint responds without authentication", async () => {
   assert.equal((await json(response)).status, "healthy");
 });
 
+test("CORS allows the frontend on localhost:3001", async () => {
+  const response = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "http://localhost:3001",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type",
+    },
+  });
+
+  assert.equal(response.status, 204);
+  assert.equal(
+    response.headers.get("access-control-allow-origin"),
+    "http://localhost:3001"
+  );
+});
+
 test("dashboard returns MongoDB aggregate metrics for Super Admin", async (context) => {
   stubActiveUser(context, "super_admin");
   let jobPipeline: unknown[] | undefined;
