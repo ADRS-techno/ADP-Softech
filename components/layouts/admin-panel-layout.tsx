@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/ui/sidebar";
 import type { NavigationLink } from "@/components/ui/navigation-link";
@@ -13,6 +13,20 @@ type AdminPanelLayoutProps = {
 };
 
 export function AdminPanelLayout({
+  children,
+  navigation,
+  panelName,
+}: AdminPanelLayoutProps) {
+  return (
+    <Suspense fallback={<div className="admin-theme min-h-screen bg-white" />}>
+      <AdminPanelContent navigation={navigation} panelName={panelName}>
+        {children}
+      </AdminPanelContent>
+    </Suspense>
+  );
+}
+
+function AdminPanelContent({
   children,
   navigation,
   panelName,

@@ -142,7 +142,7 @@ export type ApiApplication = {
 export type ApiApplicationNote = {
   _id: string;
   application: string;
-  author?: string | ApiUser;
+  recruiter?: string | ApiUser;
   note: string;
   createdAt: string;
 };
