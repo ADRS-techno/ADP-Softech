@@ -7,6 +7,7 @@ export interface ICandidate extends Document {
   mobileNumber: string;
   consent: boolean;
   consentAt: Date;
+  clientSharingConsent: boolean;
   currentLocation?: string;
   totalExperience?: number;
   relevantExperience?: number;
@@ -53,7 +54,10 @@ const candidateSchema = new Schema<ICandidate>(
       type: Date,
       required: true,
     },
-
+    clientSharingConsent: {
+      type: Boolean,
+      default: false,
+    },
     currentLocation: {
       type: String,
       trim: true,

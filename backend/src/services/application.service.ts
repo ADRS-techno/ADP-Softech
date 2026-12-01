@@ -98,7 +98,11 @@ export const createApplication = async (
     });
   }
 
-  if (applicant.consent !== true || !applicant.consentAt) {
+  if (
+    applicant.consent !== true ||
+    !applicant.consentAt ||
+    applicant.clientSharingConsent !== true
+  ) {
     throw new Error("Consent is required");
   }
   if (applicationData.resumeFile && !applicationData.resumeMimeType) {

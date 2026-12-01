@@ -39,6 +39,9 @@ export const createCandidate = async (
   if (candidateData.consent !== true) {
     throw new Error("Consent is required");
   }
+  if (candidateData.clientSharingConsent !== true) {
+    throw new Error("Client-sharing consent is required");
+  }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error("Invalid email address");
@@ -95,6 +98,8 @@ export const finalizeCandidateIntake = async (
 
     existingCandidate.consent = true;
     existingCandidate.consentAt = pendingCandidate.consentAt;
+    existingCandidate.clientSharingConsent =
+      pendingCandidate.clientSharingConsent;
     return existingCandidate.save();
   }
 
@@ -106,6 +111,7 @@ export const finalizeCandidateIntake = async (
       mobileNumber,
       consent: true,
       consentAt: pendingCandidate.consentAt,
+      clientSharingConsent: pendingCandidate.clientSharingConsent,
       currentLocation: pendingCandidate.currentLocation?.trim(),
       totalExperience: pendingCandidate.totalExperience,
       relevantExperience: pendingCandidate.relevantExperience,

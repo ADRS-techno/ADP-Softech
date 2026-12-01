@@ -6,6 +6,7 @@ export interface IPendingCandidate extends Document {
   mobileNumber: string;
   consent: boolean;
   consentAt: Date;
+  clientSharingConsent: boolean;
   currentLocation?: string;
   totalExperience?: number;
   relevantExperience?: number;
@@ -43,6 +44,10 @@ const pendingCandidateSchema = new Schema<IPendingCandidate>(
     consentAt: {
       type: Date,
       required: true,
+    },
+    clientSharingConsent: {
+      type: Boolean,
+      default: false,
     },
     currentLocation: {
       type: String,

@@ -18,6 +18,10 @@ export const candidateSchema = z.object({
 
   consent: z.boolean().refine((value) => value, "Consent is required"),
 
+  clientSharingConsent: z
+    .boolean()
+    .refine((value) => value, "Client-sharing consent is required"),
+
   currentLocation: z
     .string()
     .trim()

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Application from "../models/Application";
+import Candidate from "../models/Candidate";
 import ClientSubmission, {
   type ClientSubmissionStatus,
   type IClientSubmission,
@@ -60,7 +61,8 @@ export const createClientSubmission = async (
         );
       }
 
-      const [job, resume] = await Promise.all([
+      const [candidate, job, resume] = await Promise.all([
+        Candidate.findById(application.candidate).session(session),
         Job.findById(application.job).session(session),
         Resume.findOne({
           _id: application.resume,
@@ -68,6 +70,19 @@ export const createClientSubmission = async (
           version: application.resumeVersion,
         }).session(session),
       ]);
+      if (!candidate) {
+        throw requestError("Application candidate was not found", 404);
+      }
+      if (
+        candidate.consent !== true ||
+        !candidate.consentAt ||
+        candidate.clientSharingConsent !== true
+      ) {
+        throw requestError(
+          "Candidate consent for client sharing is required",
+          409
+        );
+      }
       if (!job) throw requestError("Application job was not found", 404);
       if (!resume) {
         throw requestError(

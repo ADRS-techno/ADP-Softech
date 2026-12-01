@@ -24,6 +24,7 @@ import employerInquiryRoutes from "./routes/employerInquiry.routes";
 
 const app: Application = express();
 
+app.set("trust proxy", 1);
 
 // Security
 app.use(helmet());
