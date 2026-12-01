@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { RecruitmentCrmDashboard } from "@/components/admin/recruitment-crm-dashboard";
 
 export default function AdminIndexPage() {
-  redirect("/admin/login");
+  return <RecruitmentCrmDashboard />;
 }

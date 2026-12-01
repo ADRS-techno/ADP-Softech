@@ -38,3 +38,18 @@ These actions were not connected because no matching backend APIs exist. Legacy 
 - `git diff --check` passed.
 
 No live API mutation was issued during verification.
+
+## Second-phase completion (1 December 2026)
+
+| Area | UI capability | Backend endpoint |
+| --- | --- | --- |
+| Roles | List, create, edit permissions, and delete custom roles | `GET/POST /api/roles`, `PATCH/DELETE /api/roles/:id` |
+| Platform settings | Read and update supported organization settings | `GET/PATCH /api/super-admin/settings` |
+| Website content | List, create, edit, publish/archive, and delete pages | `GET/POST /api/website-content`, `PATCH/DELETE /api/website-content/:id`, `PATCH /api/website-content/:id/status` |
+| Audit logs | Paginated, filtered, read-only audit trail | `GET /api/super-admin/audit-logs` |
+| Resumes | Candidate-scoped listing, upload, and download | `GET /api/resumes/:candidateId`, `POST /api/resumes/:candidateId/upload`, `GET /api/resumes/:candidateId/:resumeId/download` |
+| Reports | Filtered metrics, job/recruiter reports, and CSV export | `GET /api/reports`, `GET /api/reports/export` |
+
+Sample-only controls were removed: global resume browsing and exports, parsed-resume/ATS filters, website-content demo rows, audit-log XLSX export, platform email templates and unsupported governance options, and report charts not supplied by the reports API. Resume management now explicitly requires a candidate ID because the backend has no global resume-list endpoint.
+
+Second-phase verification: `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `git diff --check` passed. No live API mutation was issued during verification.

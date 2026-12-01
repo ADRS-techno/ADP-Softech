@@ -182,3 +182,10 @@ export type DashboardFilters = {
   clientId?: string;
   jobId?: string;
 };
+
+export type ApiRole = { _id: string; name: string; description: string; permissions: string[]; isSystemRole: boolean; createdAt: string; updatedAt: string };
+export type ApiSystemSettings = { _id?: string; companyName: string; companyEmail: string; companyPhone?: string; timezone: string; dateFormat: string; applicationName: string; maintenanceMode: boolean };
+export type ApiWebsiteContent = { _id: string; pageName: string; slug: string; title: string; content: string; metaTitle?: string; metaDescription?: string; status: "draft" | "published" | "archived"; createdAt: string; updatedAt: string };
+export type ApiAuditLog = { _id: string; userName?: string; userEmail?: string; action: string; module: string; description: string; entityId?: string; ipAddress?: string; userAgent?: string; metadata?: Record<string, unknown>; createdAt: string };
+export type ApiResume = { _id?: string; id?: string; candidate: string; originalFileName: string; mimeType: string; fileSize: number; version: number; uploadedAt: string; createdAt?: string };
+export type ApiReports = { dashboardMetrics: { totalApplications: number; totalCandidates: number; totalJobs: number; activeJobs: number; statusCounts: Record<string, number> }; jdWiseReport: Array<{ jobId: string; jobTitle: string; totalApplications: number; statusCounts: Record<string, number> }>; recruiterReport: Array<{ recruiterId: string; recruiterName: string; totalJobs: number; totalApplications: number; selected: number; rejected: number }> };
