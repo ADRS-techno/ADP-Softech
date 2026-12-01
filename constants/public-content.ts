@@ -7,6 +7,7 @@ export type PublicJob = {
   employmentType: string;
   workMode: string;
   experience: string;
+  experienceRange: string;
   deadline: string;
   status: "Published" | "Closed";
   summary: string;
@@ -186,6 +187,7 @@ export const openPositions: readonly PublicJob[] = [
     employmentType: "Full-time",
     workMode: "Hybrid",
     experience: "5-8 years",
+    experienceRange: "5-8 years",
     deadline: "15 Dec 2026",
     status: "Published",
     summary:
@@ -220,6 +222,7 @@ export const openPositions: readonly PublicJob[] = [
     employmentType: "Full-time",
     workMode: "On-site",
     experience: "3-6 years",
+    experienceRange: "3-6 years",
     deadline: "12 Dec 2026",
     status: "Published",
     summary:
@@ -254,6 +257,7 @@ export const openPositions: readonly PublicJob[] = [
     employmentType: "Full-time",
     workMode: "Hybrid",
     experience: "6-10 years",
+    experienceRange: "6-10 years",
     deadline: "20 Dec 2026",
     status: "Published",
     summary:

@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 import type { Request, Response } from "express";
+import type { AuthRequest } from "../middleware/auth.middleware";
+import { logAuditEvent } from "../middleware/auditLog.middleware";
 import {
   getAllRecruiters,
   getRecruiterById,
@@ -19,6 +21,34 @@ const validateRecruiterId = (recruiterId: string, res: Response): boolean => {
   }
 
   return true;
+};
+
+const logRecruiterAuditEvent = async (
+  req: AuthRequest,
+  options: Parameters<typeof logAuditEvent>[1]
+): Promise<void> => {
+  const authenticatedUser = req.user;
+
+  if (!authenticatedUser) {
+    try {
+      await logAuditEvent(req, options);
+    } catch (error: unknown) {
+      console.error("Recruiter audit logging failed:", error);
+    }
+    return;
+  }
+
+  const auditRequest = Object.assign(req, {
+    user: { _id: authenticatedUser.userId },
+  });
+
+  try {
+    await logAuditEvent(auditRequest, options);
+  } catch (error: unknown) {
+    console.error("Recruiter audit logging failed:", error);
+  } finally {
+    req.user = authenticatedUser;
+  }
 };
 
 // Get all recruiters controller
@@ -82,7 +112,7 @@ export const getRecruiterByIdController = async (
 
 // Update recruiter details controller
 export const updateRecruiterController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -92,6 +122,13 @@ export const updateRecruiterController = async (
     }
 
     const recruiter = await updateRecruiter(recruiterId, req.body);
+
+    await logRecruiterAuditEvent(req, {
+      action: "UPDATE",
+      module: "USER",
+      description: "Recruiter updated successfully",
+      entityId: recruiter.id.toString(),
+    });
 
     res.status(200).json({
       success: true,
@@ -127,7 +164,7 @@ export const updateRecruiterController = async (
 
 // Change recruiter status controller
 export const updateRecruiterStatusController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -140,6 +177,14 @@ export const updateRecruiterStatusController = async (
       recruiterId,
       req.body
     );
+
+    await logRecruiterAuditEvent(req, {
+      action: "STATUS_CHANGE",
+      module: "USER",
+      description: "Recruiter status updated successfully",
+      entityId: recruiter.id.toString(),
+      metadata: { status: recruiter.status },
+    });
 
     res.status(200).json({
       success: true,
@@ -166,7 +211,7 @@ export const updateRecruiterStatusController = async (
 };
 // Reset recruiter password controller
 export const resetRecruiterPasswordController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -179,6 +224,13 @@ export const resetRecruiterPasswordController = async (
       recruiterId,
       req.body.password
     );
+
+    await logRecruiterAuditEvent(req, {
+      action: "UPDATE",
+      module: "USER",
+      description: "Recruiter password reset successfully",
+      entityId: recruiter.id.toString(),
+    });
 
     res.status(200).json({
       success: true,

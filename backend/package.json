@@ -1,23 +1,26 @@
-
 {
   "name": "adp-softech-backend",
   "version": "1.0.0",
   "description": "ADP Softech Recruitment Management System Backend",
   "main": "dist/server.js",
-"scripts": {
-  "dev": "tsx watch src/server.ts",
-  "build": "tsc",
- "test": "tsx --test tests/api.test.ts",
-  "start": "node dist/server.js",
-  "typecheck": "tsc --noEmit",
-  "seed:admin": "tsx src/seeds/createSuperAdmin.ts"
-},
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "test": "tsx --test tests/api.test.ts",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "seed:admin": "tsx src/seeds/createSuperAdmin.ts"
+  },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@aws-sdk/s3-request-presigner": "^3.1179.0",
     "bcrypt": "^6.0.0",
+    "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
+    "file-type": "^22.3.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.18.0",

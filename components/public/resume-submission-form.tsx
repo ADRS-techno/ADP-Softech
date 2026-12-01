@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { isValidJobId, openPositions } from "@/constants/public-content";
+import { getJobById, isValidJobId, openPositions } from "@/constants/public-content";
 
 const maxResumeSize = 10 * 1024 * 1024; // 10 MB limit per DOCX
 const allowedResumeExtension = /\.(pdf|doc|docx)$/i;
@@ -113,6 +113,14 @@ const resumeSubmissionSchema = z
 
 type ResumeSubmissionValues = z.infer<typeof resumeSubmissionSchema>;
 
+interface SubmissionConfirmationData {
+  applicationId: string;
+  jobId: string;
+  jobTitle: string;
+  candidateName: string;
+  submittedAt: string;
+}
+
 const inputClasses =
   "mt-2 w-full rounded-xl border border-[#DCE8ED] bg-white px-3.5 py-2.5 text-sm text-[#152B38] outline-none transition placeholder:text-[#607D8B]/60 focus:border-[oklch(39.8%_0.07_227.392)] focus:ring-2 focus:ring-[#DCEFF5]";
 
@@ -137,6 +145,8 @@ export function ResumeSubmissionForm() {
   const searchParams = useSearchParams();
   const selectedJobId = searchParams.get("jobId") ?? "";
   const selectedJobTitle = searchParams.get("jobTitle") ?? "";
+  const [enteredJobId, setEnteredJobId] = useState(selectedJobId);
+  const matchedJob = enteredJobId.trim() ? getJobById(enteredJobId) : undefined;
   const [validationMessage, setValidationMessage] = useState("");
   const [submittedApplication, setSubmittedApplication] = useState<null | {
     applicationId: string;
@@ -146,8 +156,8 @@ export function ResumeSubmissionForm() {
   const {
     register,
     handleSubmit,
+    getValues,
     setValue,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<ResumeSubmissionValues>({
     resolver: zodResolver(resumeSubmissionSchema),
@@ -164,18 +174,10 @@ export function ResumeSubmissionForm() {
     },
   });
 
-  // React Hook Form's watch API is designed for rendering current field values.
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const enteredJobId = watch("jobId") ?? "";
-  const matchedJob = openPositions.find(
-    (job) => job.jobId === enteredJobId.trim() || job.id === enteredJobId.trim(),
-  );
-
-  function onSubmit(formValues: ResumeSubmissionValues) {
+  function onValidForm() {
+    const formValues = getValues();
     const jobId = formValues.jobId.trim();
-    const matchingJob = openPositions.find(
-      (job) => job.jobId === jobId || job.id === jobId,
-    );
+    const matchingJob = openPositions.find((job) => job.jobId === jobId);
     if (!matchingJob) {
       setValidationMessage("The Job ID is invalid or the job is unavailable.");
       return;
@@ -185,7 +187,7 @@ export function ResumeSubmissionForm() {
       return;
     }
     setSubmittedApplication({
-      applicationId: generateApplicationId(),
+      applicationId: `ADP-APP-20261126-${String(openPositions.indexOf(matchingJob) + 1).padStart(4, "0")}`,
       jobId: matchingJob.jobId,
       jobTitle: matchingJob.title,
     });
@@ -209,7 +211,7 @@ export function ResumeSubmissionForm() {
     <form
       className="space-y-6"
       noValidate
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit(onValidForm)}
     >
       <div>
         <h2 className="text-xl sm:text-2xl font-bold text-[#152B38]">
@@ -226,11 +228,6 @@ export function ResumeSubmissionForm() {
           Complete each field below. This form is validated locally and is not
           connected to a submission service.
         </p>
-        {validationMessage ? (
-          <p className="mt-3 text-sm font-semibold text-rose-600" role="alert">
-            {validationMessage}
-          </p>
-        ) : null}
       </div>
 
       {/* Selected Job Card Preview */}
@@ -249,7 +246,7 @@ export function ResumeSubmissionForm() {
               {matchedJob.title}
             </h3>
             <p className="text-xs text-[#4F6A78]">
-              {matchedJob.location} • {matchedJob.workMode} • {matchedJob.experience}
+              {matchedJob.location} • {matchedJob.workMode} • {matchedJob.experienceRange}
             </p>
           </div>
           <Link
@@ -274,10 +271,11 @@ export function ResumeSubmissionForm() {
                 type="button"
                 onClick={() => {
                   setValue("jobId", j.jobId, { shouldValidate: true });
+                  setEnteredJobId(j.jobId);
                 }}
                 className="font-mono font-bold text-[#07394B] underline mx-1"
               >
-                {j.id}{i < 2 ? "," : ""}
+                {j.jobId}{i < 2 ? "," : ""}
               </button>
             ))}
           </p>
@@ -293,6 +291,7 @@ export function ResumeSubmissionForm() {
           </label>
           <input
             {...register("jobId", {
+              onChange: (e) => setEnteredJobId(e.target.value),
             })}
             aria-describedby={errors.jobId ? "job-id-error" : undefined}
             aria-invalid={Boolean(errors.jobId)}
