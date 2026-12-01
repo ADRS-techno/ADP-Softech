@@ -4,12 +4,29 @@ import path from "node:path";
 import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env";
 
-cloudinary.config({
-  cloud_name: env.CLOUDINARY_CLOUD_NAME,
-  api_key: env.CLOUDINARY_API_KEY,
-  api_secret: env.CLOUDINARY_API_SECRET,
-  secure: true,
-});
+const hasCloudinaryConfiguration = Boolean(
+  env.CLOUDINARY_CLOUD_NAME &&
+    env.CLOUDINARY_API_KEY &&
+    env.CLOUDINARY_API_SECRET
+);
+
+if (hasCloudinaryConfiguration) {
+  cloudinary.config({
+    cloud_name: env.CLOUDINARY_CLOUD_NAME,
+    api_key: env.CLOUDINARY_API_KEY,
+    api_secret: env.CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+}
+
+const requireCloudinaryConfiguration = (): void => {
+  if (!hasCloudinaryConfiguration) {
+    throw Object.assign(
+      new Error("Cloudinary is not configured for file storage"),
+      { statusCode: 503 }
+    );
+  }
+};
 
 export interface CloudinaryResumeUploadResult {
   public_id: string;
@@ -28,6 +45,7 @@ export const uploadResumeToCloudinary = async (
   fileBuffer: Buffer,
   originalFileName: string
 ): Promise<CloudinaryResumeUploadResult> => {
+  requireCloudinaryConfiguration();
   return new Promise((resolve, reject) => {
     const safeFileName = path
       .basename(originalFileName)
@@ -73,6 +91,7 @@ export const uploadJobDescriptionToCloudinary = async (
   originalFileName: string,
   format: "pdf" | "doc" | "docx"
 ): Promise<CloudinaryJobDescriptionUploadResult> => {
+  requireCloudinaryConfiguration();
   const safeFileName = path
     .basename(originalFileName)
     .replace(/[^a-zA-Z0-9.-]/g, "-")
@@ -113,18 +132,21 @@ export const generateJobDescriptionDownloadUrl = (
   publicId: string,
   format: "pdf" | "doc" | "docx",
   expiresAt: number = Math.floor(Date.now() / 1000) + 300
-): string =>
-  cloudinary.utils.private_download_url(publicId, format, {
+): string => {
+  requireCloudinaryConfiguration();
+  return cloudinary.utils.private_download_url(publicId, format, {
     resource_type: "raw",
     type: "private",
     expires_at: expiresAt,
   });
+};
 
 export const generateResumeDownloadUrl = (
   publicId: string,
   format: string = "pdf",
   expiresAt: number = Math.floor(Date.now() / 1000) + 300
 ): string => {
+  requireCloudinaryConfiguration();
   return cloudinary.utils.private_download_url(publicId, format, {
     resource_type: "raw",
     type: "private",
