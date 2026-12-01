@@ -1,12 +1,14 @@
 import { createHmac, randomInt } from "node:crypto";
 import nodemailer, { type Transporter } from "nodemailer";
-import Application from "../models/Application";
 import ApplicationVerification from "../models/ApplicationVerification";
 import Candidate from "../models/Candidate";
 import PendingCandidate from "../models/PendingCandidate";
-import Job from "../models/Job";
 import { env } from "../config/env";
 import { APPLICATION_VERIFICATION_TTL_MS } from "../constants/applicationVerification";
+import {
+  findJobByIdentifier,
+  isValidJobIdentifier,
+} from "../utils/jobIdentifier";
 
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_VERIFICATION_ATTEMPTS = 5;
@@ -61,23 +63,25 @@ export const requestApplicationVerification = async (
   candidateId: string,
   jobId: string
 ): Promise<void> => {
-  const transporter = createSmtpTransporter();
-
   if (
     !/^[a-f\d]{24}$/i.test(candidateId) ||
-    !/^[a-f\d]{24}$/i.test(jobId)
+    !isValidJobIdentifier(jobId)
   ) {
     return;
   }
 
   const existingCandidate = await Candidate.findById(candidateId).select(
-    "email consent"
+    "email consent consentAt"
   );
   const pendingCandidate = existingCandidate
     ? null
-    : await PendingCandidate.findById(candidateId).select("email consent");
+    : await PendingCandidate.findById(candidateId).select(
+        "email consent consentAt expiresAt"
+      );
   const candidate = existingCandidate ?? pendingCandidate;
-  const job = await Job.findById(jobId).select("status isPublished");
+  const job = await findJobByIdentifier(jobId).select(
+    "status isPublished deadline"
+  );
 
   if (
     !candidate ||
@@ -87,20 +91,13 @@ export const requestApplicationVerification = async (
       pendingCandidate.expiresAt.getTime() <= Date.now()) ||
     !job ||
     job.status !== "active" ||
-    !job.isPublished
+    !job.isPublished ||
+    (job.deadline != null && job.deadline <= new Date())
   ) {
     return;
   }
 
-  const existingApplication = await Application.exists({
-    candidate: candidate._id,
-    job: job._id,
-  });
-
-  if (existingApplication) {
-    return;
-  }
-
+  const transporter = createSmtpTransporter();
   const now = new Date();
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
   const expiresAt = new Date(now.getTime() + APPLICATION_VERIFICATION_TTL_MS);
@@ -172,6 +169,10 @@ export const requestApplicationVerification = async (
     console.error("Application verification email delivery failed", {
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
+    throw Object.assign(
+      new Error("Application verification email could not be delivered"),
+      { statusCode: 503 }
+    );
   }
 };
 

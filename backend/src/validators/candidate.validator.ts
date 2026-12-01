@@ -34,13 +34,34 @@ export const candidateSchema = z.object({
     .optional(),
 
   primarySkills: z
-    .array(z.string().trim())
-    .optional(),
+    .union([
+      z.array(z.string().trim().max(100)).max(50),
+      z.string().trim().max(400),
+    ])
+    .optional()
+    .transform((value) =>
+      typeof value === "string"
+        ? value
+            .split(",")
+            .map((skill) => skill.trim())
+            .filter(Boolean)
+        : value
+    ),
 
   currentNoticePeriod: z
     .string()
     .trim()
+    .max(100)
     .optional(),
-});
+
+  noticePeriod: z
+    .string()
+    .trim()
+    .max(100)
+    .optional(),
+}).transform(({ noticePeriod, ...candidate }) => ({
+  ...candidate,
+  currentNoticePeriod: candidate.currentNoticePeriod ?? noticePeriod,
+}));
 
 export type CandidateInput = z.infer<typeof candidateSchema>;

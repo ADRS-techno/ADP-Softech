@@ -13,6 +13,7 @@ export interface IUser extends Document {
   email: string;
   password: string;
   role: UserRole;
+  roleId?: mongoose.Types.ObjectId;
   status: UserStatus;
   isEmailVerified: boolean;
   lastLogin?: Date;
@@ -47,6 +48,12 @@ const userSchema = new Schema<IUser>(
       type: String,
       enum: ["super_admin", "recruiter"],
       required: true,
+    },
+
+    roleId: {
+      type: Schema.Types.ObjectId,
+      ref: "Role",
+      index: true,
     },
 
     status: {

@@ -5,11 +5,13 @@ import {
   UpdateRecruiterStatusInput,
 } from "../validators/auth.validator";
 import mongoose from "mongoose";
+import Role from "../models/Role";
 
 // Get all recruiters
 export const getAllRecruiters = async () => {
     const recruiters = await User.find({ role: "recruiter" })
         .select("-password")
+        .populate("roleId", "name permissions")
         .sort({ createdAt: -1 });
 
     return recruiters;
@@ -24,7 +26,9 @@ export const getRecruiterById = async (recruiterId: string) => {
   const recruiter = await User.findOne({
     _id: recruiterId,
     role: "recruiter",
-  }).select("-password");
+  })
+    .select("-password")
+    .populate("roleId", "name permissions");
 
   if (!recruiter) {
     throw new Error("Recruiter not found");
@@ -44,6 +48,21 @@ export const updateRecruiter = async (
 
   const name = data.name?.trim();
   const email = data.email?.trim().toLowerCase();
+  let roleId: mongoose.Types.ObjectId | null | undefined;
+
+  if (data.roleId === null) {
+    roleId = null;
+  } else if (data.roleId !== undefined) {
+    if (!mongoose.Types.ObjectId.isValid(data.roleId)) {
+      throw new Error("Invalid recruiter role ID");
+    }
+    const role = await Role.findOne({
+      _id: data.roleId,
+      isSystemRole: false,
+    });
+    if (!role) throw new Error("Recruiter role was not found");
+    roleId = role._id;
+  }
 
   if (data.name !== undefined && !name) {
     throw new Error("Name is required");
@@ -84,6 +103,7 @@ export const updateRecruiter = async (
   if (email !== undefined) {
     recruiter.email = email;
   }
+  if (roleId !== undefined) recruiter.roleId = roleId ?? undefined;
 
   try {
     await recruiter.save();
@@ -105,6 +125,7 @@ export const updateRecruiter = async (
     name: recruiter.name,
     email: recruiter.email,
     role: recruiter.role,
+    roleId: recruiter.roleId,
     status: recruiter.status,
     createdAt: recruiter.createdAt,
     updatedAt: recruiter.updatedAt,
@@ -138,6 +159,7 @@ export const updateRecruiterStatus = async (
     name: recruiter.name,
     email: recruiter.email,
     role: recruiter.role,
+    roleId: recruiter.roleId,
     status: recruiter.status,
     updatedAt: recruiter.updatedAt,
   };

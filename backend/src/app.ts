@@ -18,6 +18,9 @@ import roleRoutes from "./routes/role.routes";
 import systemSettingRoutes from "./routes/systemSetting.routes";
 import websiteContentRoutes from "./routes/websiteContent.routes";
 import auditLogRoutes from "./routes/auditLog.routes";
+import atsRoutes from "./routes/ats.routes";
+import atsReportsRoutes from "./routes/atsReports.routes";
+import employerInquiryRoutes from "./routes/employerInquiry.routes";
 
 const app: Application = express();
 
@@ -27,7 +30,9 @@ app.use(helmet());
 
 // CORS
 app.use(cors({
-  origin: env.FRONTEND_URL,
+  origin: (origin, callback) => {
+    callback(null, !origin || env.FRONTEND_URL.includes(origin));
+  },
   credentials: true
 }));
 
@@ -70,6 +75,7 @@ app.use("/api/candidates", candidateRoutes);
 
 // application routes
 app.use("/api/applications", applicationRoutes);
+app.use("/api/employer-inquiries", employerInquiryRoutes);
 
 //applicaton notes
 app.use("/api/application-notes", applicationNoteRoutes);
@@ -80,8 +86,14 @@ app.use("/api/application-status-history", applicationStatusHistoryRoutes);
 // dashboard
 app.use("/api/dashboard", dashboardRoutes);
 
+// ATS reports
+app.use("/api/reports/ats", atsReportsRoutes);
+
 // reports
 app.use("/api/reports", reportsRoutes);
+
+// ATS
+app.use("/api/ats", atsRoutes);
 
 // Role routes
 app.use("/api/roles", roleRoutes);

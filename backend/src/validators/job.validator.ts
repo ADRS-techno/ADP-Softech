@@ -65,3 +65,17 @@ export const updateJobStatusSchema = z.object({
 export const publishJobSchema = z.object({
   isPublished: z.boolean(),
 });
+
+export const publishedJobsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  search: z.string().trim().min(1).max(100).optional(),
+  location: z.string().trim().min(1).max(100).optional(),
+  workMode: z.enum(["remote", "hybrid", "onsite"]).optional(),
+});
+
+export const publicJobParamsSchema = z.object({
+  jobId: z.string().regex(/^ADP-JD-\d+$/i, "Invalid Job ID"),
+});
+
+export type PublishedJobsQuery = z.infer<typeof publishedJobsQuerySchema>;

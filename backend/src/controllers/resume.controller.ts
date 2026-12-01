@@ -1,6 +1,7 @@
 import type { Response, NextFunction } from "express";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { validateResumeFileContent } from "../middleware/resumeUpload.middleware";
+import { logAuditEvent } from "../middleware/auditLog.middleware";
 import {
   getCandidateResumes,
   getLatestResume,
@@ -92,15 +93,36 @@ export const uploadResumeController = async (
 
     const candidateId = String(req.params.candidateId);
     const access = req.user!;
+    const applicationId =
+      typeof req.body?.applicationId === "string"
+        ? req.body.applicationId.trim()
+        : undefined;
 
-    const detectedFile = await validateResumeFileContent(file.buffer);
+    const detectedFile = await validateResumeFileContent(
+      file.buffer,
+      file.originalname,
+      file.mimetype
+    );
 
-    // Upload resume to Cloudinary and save metadata in MongoDB
     const resume = await uploadCandidateResume(
       candidateId,
       file,
-      access
+      access,
+      detectedFile.mime,
+      applicationId
     );
+
+    await logAuditEvent(req, {
+      action: "UPLOAD",
+      module: "RESUME",
+      description: "Resume version uploaded",
+      entityId: resume._id.toString(),
+      metadata: {
+        candidateId,
+        applicationId,
+        version: resume.version,
+      },
+    });
 
     res.status(201).json({
       success: true,
@@ -134,6 +156,14 @@ export const downloadResumeController = async (
       resumeId,
       access
     );
+
+    await logAuditEvent(req, {
+      action: "DOWNLOAD",
+      module: "RESUME",
+      description: "Private resume download URL generated",
+      entityId: resumeId,
+      metadata: { candidateId, version: result.version },
+    });
 
     res.status(200).json({
       success: true,

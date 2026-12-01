@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authMiddleware } from "../middleware/auth.middleware";
-import { authorizeRoles } from "../middleware/role.middleware";
+import { authorizePermission } from "../middleware/role.middleware";
 
 import {
   createApplicationNoteController,
@@ -13,7 +13,7 @@ const router = Router();
 router.post(
   "/",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("applications.edit"),
   createApplicationNoteController
 );
 
@@ -21,7 +21,7 @@ router.post(
 router.get(
   "/:applicationId",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("applications.view"),
   getApplicationNotesController
 );
 

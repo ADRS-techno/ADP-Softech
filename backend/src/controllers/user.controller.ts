@@ -128,6 +128,9 @@ export const updateRecruiterController = async (
       module: "USER",
       description: "Recruiter updated successfully",
       entityId: recruiter.id.toString(),
+      metadata: {
+        roleId: recruiter.roleId?.toString(),
+      },
     });
 
     res.status(200).json({
@@ -145,6 +148,11 @@ export const updateRecruiterController = async (
       statusCode = 400;
     } else if (message === "Recruiter not found") {
       statusCode = 404;
+    } else if (
+      message === "Invalid recruiter role ID" ||
+      message === "Recruiter role was not found"
+    ) {
+      statusCode = 400;
     } else if (
       message === "Email is already registered" ||
       (typeof error === "object" &&

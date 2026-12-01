@@ -5,6 +5,7 @@ import mongoose, {
 } from "mongoose";
 
 import Application, { type IApplication } from "../models/Application";
+import Candidate from "../models/Candidate";
 import Job, { type IJob } from "../models/Job";
 import User from "../models/User";
 import type { ApplicationAccessContext } from "./applicationAccess.service";

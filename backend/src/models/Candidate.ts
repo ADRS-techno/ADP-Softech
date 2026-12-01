@@ -12,6 +12,9 @@ export interface ICandidate extends Document {
   relevantExperience?: number;
   primarySkills?: string[];
   currentNoticePeriod?: string;
+  possibleDuplicateCandidates?: mongoose.Types.ObjectId[];
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const candidateSchema = new Schema<ICandidate>(
@@ -74,6 +77,13 @@ const candidateSchema = new Schema<ICandidate>(
     currentNoticePeriod: {
       type: String,
       trim: true,
+    },
+
+    possibleDuplicateCandidates: {
+      type: [Schema.Types.ObjectId],
+      ref: "Candidate",
+      select: false,
+      default: [],
     },
   },
   { timestamps: true }

@@ -2,31 +2,77 @@
 import { Router } from "express";
 import {
   createJobController,
+  getPublishedJobByJobIdController,
+  getPublishedJobsController,
   getAllJobsController,
   getJobByIdController,
   updateJobController,
   updateJobStatusController,
   updateJobPublicationController,
   deleteJobController,
+  getJobVersionHistoryController,
+  uploadOriginalJobDescriptionController,
+  downloadOriginalJobDescriptionController,
 } from "../controllers/job.controller";
 
 import { authMiddleware } from "../middleware/auth.middleware";
-import { authorizeRoles } from "../middleware/role.middleware";
+import { authorizePermission } from "../middleware/role.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
+import {
+  jobDescriptionUpload,
+  validateJobDescriptionFileContent,
+} from "../middleware/jobDescriptionUpload.middleware";
 import {
   createJobSchema,
   publishJobSchema,
   updateJobSchema,
   updateJobStatusSchema,
+  publicJobParamsSchema,
+  publishedJobsQuerySchema,
 } from "../validators/job.validator";
 
 const router = Router();
+
+router.get(
+  "/public",
+  validateRequest({ query: publishedJobsQuerySchema }),
+  getPublishedJobsController
+);
+
+router.get(
+  "/public/:jobId",
+  validateRequest({ params: publicJobParamsSchema }),
+  getPublishedJobByJobIdController
+);
+
+router.post(
+  "/:id/original-jd",
+  authMiddleware,
+  authorizePermission("jobs.edit"),
+  jobDescriptionUpload,
+  validateJobDescriptionFileContent,
+  uploadOriginalJobDescriptionController
+);
+
+router.get(
+  "/:id/versions",
+  authMiddleware,
+  authorizePermission("jobs.view"),
+  getJobVersionHistoryController
+);
+
+router.get(
+  "/:id/versions/:version/original-jd",
+  authMiddleware,
+  authorizePermission("jobs.view"),
+  downloadOriginalJobDescriptionController
+);
 
 // Create Job
 router.post(
   "/",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.create"),
   validateRequest({ body: createJobSchema }),
   createJobController
 );
@@ -35,7 +81,7 @@ router.post(
 router.get(
   "/",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.view"),
   getAllJobsController
 );
 
@@ -43,7 +89,7 @@ router.get(
 router.get(
   "/:id",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.view"),
   getJobByIdController
 );
 
@@ -51,7 +97,7 @@ router.get(
 router.patch(
   "/:id",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.edit"),
   validateRequest({ body: updateJobSchema }),
   updateJobController
 );
@@ -60,7 +106,7 @@ router.patch(
 router.patch(
   "/:id/status",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.edit"),
   validateRequest({ body: updateJobStatusSchema }),
   updateJobStatusController
 );
@@ -69,7 +115,7 @@ router.patch(
 router.patch(
   "/:id/publication",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.edit"),
   validateRequest({ body: publishJobSchema }),
   updateJobPublicationController
 );
@@ -78,7 +124,7 @@ router.patch(
 router.delete(
   "/:id",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("jobs.delete"),
   deleteJobController
 );
 

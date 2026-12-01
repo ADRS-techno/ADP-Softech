@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Role, { type Permission } from "../models/Role";
+import User from "../models/User";
 
 // Create a new role
 export const createRole = async (data: {
@@ -127,6 +128,11 @@ export const deleteRole = async (roleId: string) => {
 
   if (role.isSystemRole) {
     throw new Error("System roles cannot be deleted");
+  }
+
+  const assignedUser = await User.exists({ roleId: role._id });
+  if (assignedUser) {
+    throw new Error("Role is assigned to one or more users");
   }
 
   await Role.findByIdAndDelete(roleId);

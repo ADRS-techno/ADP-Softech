@@ -1,4 +1,6 @@
 
+import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env";
 
@@ -16,27 +18,37 @@ export interface CloudinaryResumeUploadResult {
   format?: string;
 }
 
+export interface CloudinaryJobDescriptionUploadResult {
+  public_id: string;
+  bytes: number;
+  format: "pdf" | "doc" | "docx";
+}
+
 export const uploadResumeToCloudinary = async (
   fileBuffer: Buffer,
   originalFileName: string
 ): Promise<CloudinaryResumeUploadResult> => {
   return new Promise((resolve, reject) => {
-    const safeFileName = originalFileName
-  .replace(/[^a-zA-Z0-9.-]/g, "-");
+    const safeFileName = path
+      .basename(originalFileName)
+      .replace(/[^a-zA-Z0-9.-]/g, "-")
+      .slice(0, 180);
 
     const uploadStream = cloudinary.uploader.upload_stream(
       {
         resource_type: "raw",
         folder: "adp-softech/resumes",
-        public_id: `${Date.now()}-${safeFileName}`,
+        public_id: `${randomUUID()}-${safeFileName}`,
         type: "private",
       },
       (error, result) => {
-     if (error) {
-  console.error("Cloudinary Upload Error:", error);
-  reject(error);
-  return;
-}
+        if (error) {
+          console.error("Cloudinary resume upload failed", {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          });
+          reject(new Error("Cloudinary resume upload failed"));
+          return;
+        }
 
         if (!result) {
           reject(new Error("Cloudinary upload returned no result"));
@@ -55,6 +67,58 @@ export const uploadResumeToCloudinary = async (
     uploadStream.end(fileBuffer);
   });
 };
+
+export const uploadJobDescriptionToCloudinary = async (
+  fileBuffer: Buffer,
+  originalFileName: string,
+  format: "pdf" | "doc" | "docx"
+): Promise<CloudinaryJobDescriptionUploadResult> => {
+  const safeFileName = path
+    .basename(originalFileName)
+    .replace(/[^a-zA-Z0-9.-]/g, "-")
+    .slice(0, 180);
+
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        resource_type: "raw",
+        folder: "adp-softech/job-descriptions",
+        public_id: `${randomUUID()}-${safeFileName}`,
+        type: "private",
+      },
+      (error, result) => {
+        if (error) {
+          reject(new Error("Cloudinary job description upload failed"));
+          return;
+        }
+
+        if (!result) {
+          reject(new Error("Cloudinary upload returned no result"));
+          return;
+        }
+
+        resolve({
+          public_id: result.public_id,
+          bytes: result.bytes,
+          format,
+        });
+      }
+    );
+
+    uploadStream.end(fileBuffer);
+  });
+};
+
+export const generateJobDescriptionDownloadUrl = (
+  publicId: string,
+  format: "pdf" | "doc" | "docx",
+  expiresAt: number = Math.floor(Date.now() / 1000) + 300
+): string =>
+  cloudinary.utils.private_download_url(publicId, format, {
+    resource_type: "raw",
+    type: "private",
+    expires_at: expiresAt,
+  });
 
 export const generateResumeDownloadUrl = (
   publicId: string,

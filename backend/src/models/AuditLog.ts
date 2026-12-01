@@ -23,6 +23,7 @@ export type AuditModule =
   | "WEBSITE_CONTENT"
   | "REPORTS"
   | "ATS"
+  | "INQUIRY"
   | "OTHER";
 
 export interface IAuditLog extends Document {
@@ -88,6 +89,7 @@ const auditLogSchema = new Schema<IAuditLog>(
         "WEBSITE_CONTENT",
         "REPORTS",
         "ATS",
+        "INQUIRY",
         "OTHER",
       ],
     },

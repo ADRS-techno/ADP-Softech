@@ -6,18 +6,27 @@ import { logAuditEvent } from "../middleware/auditLog.middleware";
 import {
   createJob,
   getAllJobs,
+  getPublishedJobByJobId,
+  getPublishedJobs,
   getJobById,
   updateJob,
   updateJobStatus,
   updateJobPublication,
   deleteJob,
+  getJobVersionHistory,
+  getOriginalJobDescriptionDownload,
+  uploadOriginalJobDescription,
   type JobAccessContext,
 } from "../services/job.service";
+import type { Request, Response as ExpressResponse } from "express";
+import type { PublishedJobsQuery } from "../validators/job.validator";
 
 const notFoundMessages = new Set([
   "Job not found",
   "Client not found",
   "Recruiter not found",
+  "Job version not found",
+  "Original job description file not found",
 ]);
 const invalidInputMessages = new Set([
   "Job title is required",
@@ -31,6 +40,8 @@ const invalidInputMessages = new Set([
   "Client ID is required",
   "Invalid client ID",
   "Invalid job ID",
+  "Invalid job description version",
+  "Job description file is required",
 ]);
 
 const forwardJobError = (next: NextFunction, error: unknown): void => {
@@ -79,6 +90,46 @@ const validateJobId = (id: string, res: Response): boolean => {
   }
 
   return true;
+};
+
+export const getPublishedJobsController = async (
+  req: Request,
+  res: ExpressResponse,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const filters = res.locals.validatedRequest.query as PublishedJobsQuery;
+    const result = await getPublishedJobs(filters);
+    res.status(200).json({
+      success: true,
+      message: "Published jobs fetched successfully",
+      ...result,
+    });
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+export const getPublishedJobByJobIdController = async (
+  req: Request<{ jobId: string }>,
+  res: ExpressResponse,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const job = await getPublishedJobByJobId(req.params.jobId);
+    if (!job) {
+      next(Object.assign(new Error("Job not found"), { statusCode: 404 }));
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Published job fetched successfully",
+      job,
+    });
+  } catch (error: unknown) {
+    next(error);
+  }
 };
 
 const getJobAccessContext = (
@@ -367,6 +418,132 @@ export const deleteJobController = async (
       success: true,
       message: "Job deleted successfully",
       job,
+    });
+  } catch (error: unknown) {
+    forwardJobError(next, error);
+  }
+};
+
+export const getJobVersionHistoryController = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  const access = getJobAccessContext(req, res);
+  if (!access) return;
+
+  try {
+    const id = String(req.params.id);
+    if (!validateJobId(id, res)) return;
+
+    const versions = await getJobVersionHistory(id, access);
+    res.status(200).json({
+      success: true,
+      message: "Job description versions fetched successfully",
+      total: versions.length,
+      versions,
+    });
+  } catch (error: unknown) {
+    forwardJobError(next, error);
+  }
+};
+
+export const uploadOriginalJobDescriptionController = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  const access = getJobAccessContext(req, res);
+  if (!access) return;
+
+  try {
+    const id = String(req.params.id);
+    if (!validateJobId(id, res)) return;
+    if (!req.file) {
+      forwardJobError(next, new Error("Job description file is required"));
+      return;
+    }
+
+    const extension = req.file.originalname
+      .split(/[\\/]/)
+      .pop()
+      ?.split(".")
+      .pop()
+      ?.toLowerCase();
+    const format =
+      extension === "pdf" || extension === "doc" || extension === "docx"
+        ? extension
+        : undefined;
+    if (!format) {
+      forwardJobError(next, new Error("Only PDF, DOC and DOCX files are allowed"));
+      return;
+    }
+
+    const version = await uploadOriginalJobDescription(
+      id,
+      req.file,
+      format,
+      access
+    );
+    await logJobAuditEvent(req, {
+      action: "UPLOAD",
+      module: "JOB",
+      description: "Original job description uploaded",
+      entityId: id,
+      metadata: { version: version.version },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Original job description uploaded successfully",
+      version: {
+        version: version.version,
+        snapshot: version.snapshot,
+        originalJDFileName: version.originalJDFileName,
+        originalJDMimeType: version.originalJDMimeType,
+        originalJDFileSize: version.originalJDFileSize,
+        createdAt: version.createdAt,
+      },
+    });
+  } catch (error: unknown) {
+    forwardJobError(next, error);
+  }
+};
+
+export const downloadOriginalJobDescriptionController = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  const access = getJobAccessContext(req, res);
+  if (!access) return;
+
+  try {
+    const id = String(req.params.id);
+    if (!validateJobId(id, res)) return;
+    const version = Number(req.params.version);
+    if (!Number.isInteger(version) || version < 1) {
+      forwardJobError(next, new Error("Invalid job description version"));
+      return;
+    }
+
+    const download = await getOriginalJobDescriptionDownload(
+      id,
+      version,
+      access
+    );
+    await logJobAuditEvent(req, {
+      action: "DOWNLOAD",
+      module: "JOB",
+      description: "Authorized original job description download link issued",
+      entityId: id,
+      metadata: { version: download.version },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Original job description download link generated",
+      ...download,
     });
   } catch (error: unknown) {
     forwardJobError(next, error);

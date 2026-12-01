@@ -11,12 +11,14 @@ import {
   createRecruiterSchema,
   loginSchema,
 } from "../validators/auth.validator";
+import { loginRateLimit } from "../middleware/rateLimit.middleware";
 
 const router = Router();
 
 // Login
 router.post(
   "/login",
+  loginRateLimit,
   validateRequest({ body: loginSchema }),
   loginController
 );

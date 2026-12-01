@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
-import type { Request, Response } from "express";
+import type { Response } from "express";
+import type { AuthRequest } from "../middleware/auth.middleware";
+import { createAuditLog } from "../services/auditLog.service";
 import {
   createRole,
   getAllRoles,
@@ -23,13 +25,39 @@ const validateRoleId = (roleId: string, res: Response): boolean => {
   return true;
 };
 
+const auditRoleChange = async (
+  req: AuthRequest,
+  action: "CREATE" | "UPDATE" | "DELETE",
+  description: string,
+  roleId: string,
+  metadata?: Record<string, unknown>
+): Promise<void> => {
+  await createAuditLog({
+    user: req.user?.userId,
+    action,
+    module: "ROLE",
+    description,
+    entityId: roleId,
+    ipAddress: req.ip,
+    userAgent: req.get("user-agent"),
+    metadata,
+  });
+};
+
 // Create Role
 export const createRoleController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
     const role = await createRole(req.body);
+    await auditRoleChange(
+      req,
+      "CREATE",
+      "Role created",
+      role._id.toString(),
+      { permissions: role.permissions }
+    );
 
     res.status(201).json({
       success: true,
@@ -52,7 +80,7 @@ export const createRoleController = async (
 
 // Get All Roles
 export const getAllRolesController = async (
-  req: Request,
+  _req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -76,7 +104,7 @@ export const getAllRolesController = async (
 
 // Get Role By ID
 export const getRoleByIdController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -109,7 +137,7 @@ export const getRoleByIdController = async (
 
 // Update Role
 export const updateRoleController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -120,6 +148,13 @@ export const updateRoleController = async (
     }
 
     const role = await updateRole(roleId, req.body);
+    await auditRoleChange(
+      req,
+      "UPDATE",
+      "Role details updated",
+      role._id.toString(),
+      { permissions: role.permissions }
+    );
 
     res.status(200).json({
       success: true,
@@ -152,7 +187,7 @@ export const updateRoleController = async (
 
 // Update Role Permissions
 export const updateRolePermissionsController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -165,6 +200,13 @@ export const updateRolePermissionsController = async (
     const role = await updateRolePermissions(
       roleId,
       req.body.permissions
+    );
+    await auditRoleChange(
+      req,
+      "UPDATE",
+      "Role permissions updated",
+      role._id.toString(),
+      { permissions: role.permissions }
     );
 
     res.status(200).json({
@@ -196,7 +238,7 @@ export const updateRolePermissionsController = async (
 
 // Delete Role
 export const deleteRoleController = async (
-  req: Request,
+  req: AuthRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -207,6 +249,12 @@ export const deleteRoleController = async (
     }
 
     const role = await deleteRole(roleId);
+    await auditRoleChange(
+      req,
+      "DELETE",
+      "Role deleted",
+      role._id.toString()
+    );
 
     res.status(200).json({
       success: true,
@@ -226,6 +274,8 @@ export const deleteRoleController = async (
       message === "System roles cannot be deleted"
     ) {
       statusCode = 404;
+    } else if (message === "Role is assigned to one or more users") {
+      statusCode = 409;
     }
 
     res.status(statusCode).json({

@@ -63,11 +63,7 @@ export const createCandidate = async (
     existingCandidate.email.trim().toLowerCase() === email &&
     existingCandidate.mobileNumber.trim() === mobileNumber;
 
-  if (
-    existingCandidate &&
-    (!existingIdentityMatches ||
-      (existingCandidate.consent === true && Boolean(existingCandidate.consentAt)))
-  ) {
+  if (existingCandidate && !existingIdentityMatches) {
     throw new Error(DUPLICATE_CANDIDATE_ERROR);
   }
 

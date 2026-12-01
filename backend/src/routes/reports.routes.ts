@@ -5,7 +5,7 @@ import {
   exportReportsController,
 } from "../controllers/reports.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
-import { authorizeRoles } from "../middleware/role.middleware";
+import { authorizePermission } from "../middleware/role.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import { reportsQuerySchema } from "../validators/reports.validator";
 
@@ -15,7 +15,7 @@ const router = Router();
 router.get(
   "/",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("reports.view"),
   validateRequest({ query: reportsQuerySchema }),
   getReportsController
 );
@@ -24,7 +24,7 @@ router.get(
 router.get(
   "/export",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("reports.export"),
   validateRequest({ query: reportsQuerySchema }),
   exportReportsController
 );

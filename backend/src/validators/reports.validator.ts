@@ -22,6 +22,10 @@ export const reportsQuerySchema = z
     recruiterId: objectIdSchema.optional(),
     clientId: objectIdSchema.optional(),
     jobId: objectIdSchema.optional(),
+    type: z.enum(["summary", "applications", "candidates"]).optional(),
+    format: z.enum(["csv", "xlsx"]).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(1000).optional(),
   })
   .superRefine((filters, context) => {
     if (

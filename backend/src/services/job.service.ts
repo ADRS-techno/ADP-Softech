@@ -1,12 +1,59 @@
 
 import mongoose, { type FilterQuery } from "mongoose";
 import Job, { type IJob } from "../models/Job";
+import JobVersion, { type IJobVersion } from "../models/JobVersion";
 import Client from "../models/Client";
 import User, { type UserRole } from "../models/User";
+import {
+  generateJobDescriptionDownloadUrl,
+  uploadJobDescriptionToCloudinary,
+} from "../storage/storage.service";
+import { v2 as cloudinary } from "cloudinary";
+import {
+  createJobVersion,
+  ensureCurrentJobVersion,
+  type OriginalJDFileMetadata,
+} from "./jobVersion.service";
+import { generateJobId } from "./jobId.service";
 
 export interface JobAccessContext {
   userId: string;
   role: UserRole;
+}
+
+export interface PublicJob {
+  id: string;
+  jobId: string;
+  title: string;
+  location: string;
+  employmentType: string;
+  workMode: WorkModeLabel;
+  experience: string;
+  experienceRange: string;
+  deadline: string | null;
+  status: "Published";
+  summary: string;
+  description: string;
+  responsibilities: string[];
+  requirements: string[];
+  skills: string[];
+  isPublished: true;
+  isActive: true;
+  postedDate: string;
+  positions: number;
+  workTimings?: string;
+  timeZone?: string;
+  budget?: string;
+}
+
+type WorkModeLabel = "remote" | "hybrid" | "onsite";
+
+export interface PublishedJobsFilters {
+  page?: number;
+  limit?: number;
+  search?: string;
+  location?: string;
+  workMode?: WorkModeLabel;
 }
 
 const jobAccessFilter = (
@@ -120,6 +167,59 @@ const validateJobData = (data: any, partial = false) => {
   return validatedData;
 };
 
+const JD_VERSIONED_FIELDS = [
+  "jobTitle",
+  "client",
+  "publicJD",
+  "minExperience",
+  "maxExperience",
+  "mandatorySkills",
+  "preferredSkills",
+  "responsibilities",
+  "education",
+  "location",
+  "workMode",
+  "workTimings",
+  "timeZone",
+  "engagementType",
+  "budget",
+  "showBudgetPublicly",
+  "eligibility",
+  "positions",
+  "deadline",
+  "recruiterOwner",
+] as const;
+
+const normalizeJDValue = (value: unknown, field: string): string => {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") return value;
+  if (
+    field === "deadline" &&
+    typeof value === "string" &&
+    value.trim()
+  ) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return date.toISOString();
+  }
+  if (
+    value &&
+    typeof value === "object" &&
+    "toString" in value &&
+    typeof value.toString === "function"
+  ) {
+    return value.toString();
+  }
+  return JSON.stringify(value);
+};
+
+const hasJDContentChange = (job: IJob, data: Record<string, unknown>) =>
+  JD_VERSIONED_FIELDS.some(
+    (field) =>
+      data[field] !== undefined &&
+      normalizeJDValue(job.get(field), field) !==
+        normalizeJDValue(data[field], field)
+  );
+
 // Create Job
 export const createJob = async (
   data: any,
@@ -146,17 +246,7 @@ export const createJob = async (
     throw new Error("Client not found");
   }
 
-  // Generate Job ID
-  const lastJob = await Job.findOne().sort({ createdAt: -1 });
-
-  let nextNumber = 1001;
-
-  if (lastJob?.jobId) {
-    const lastNumber = parseInt(lastJob.jobId.split("-").pop() || "1000");
-    nextNumber = lastNumber + 1;
-  }
-
-  const jobId = `ADP-JD-${nextNumber}`;
+  const jobId = await generateJobId();
 
   // Check recruiter if assigned
   if (validatedData.recruiterOwner) {
@@ -167,13 +257,21 @@ export const createJob = async (
     }
   }
 
-  // Create Job
-  const job = await Job.create({
-    ...validatedData,
-    jobId,
-  });
-
-  return job;
+  const session = await mongoose.startSession();
+  try {
+    const createdJob = await session.withTransaction(async () => {
+      const [job] = await Job.create(
+        [{ ...validatedData, jobId, currentJDVersion: 1 }],
+        { session }
+      );
+      await createJobVersion(job, access.userId, undefined, session);
+      return job;
+    });
+    if (!createdJob) throw new Error("Job could not be created");
+    return createdJob;
+  } finally {
+    await session.endSession();
+  }
 };
 
 // Get All Jobs
@@ -182,6 +280,120 @@ export const getAllJobs = async (access: JobAccessContext) => {
     .populate("client", "companyName")
     .populate("recruiterOwner", "name email")
     .sort({ createdAt: -1 });
+};
+
+const toPublicJob = (job: IJob): PublicJob => {
+  const description = job.publicJD?.trim() ?? "";
+  const skills = [...new Set([...job.mandatorySkills, ...job.preferredSkills])];
+  const requirements = [
+    ...job.mandatorySkills,
+    ...(job.education ? [job.education] : []),
+    ...(job.eligibility ? [job.eligibility] : []),
+  ];
+
+  return {
+    id: job.jobId,
+    jobId: job.jobId,
+    title: job.jobTitle,
+    location: job.location,
+    employmentType: job.engagementType,
+    workMode: job.workMode,
+    experience: `${job.minExperience}-${job.maxExperience} years`,
+    experienceRange: `${job.minExperience}-${job.maxExperience} years`,
+    deadline: job.deadline?.toISOString() ?? null,
+    status: "Published",
+    summary: description.slice(0, 240),
+    description,
+    responsibilities:
+      job.responsibilities
+        ?.split(/\r?\n/)
+        .map((item) => item.trim())
+        .filter(Boolean) ?? [],
+    requirements,
+    skills,
+    isPublished: true,
+    isActive: true,
+    postedDate: job.createdAt.toISOString(),
+    positions: job.positions,
+    ...(job.workTimings ? { workTimings: job.workTimings } : {}),
+    ...(job.timeZone ? { timeZone: job.timeZone } : {}),
+    ...(job.showBudgetPublicly && job.budget ? { budget: job.budget } : {}),
+  };
+};
+
+const getPublishedJobBaseFilter = (): FilterQuery<IJob> => ({
+  status: "active",
+  isPublished: true,
+  publicJD: { $exists: true, $ne: "" },
+  $or: [
+    { deadline: { $exists: false } },
+    { deadline: null },
+    { deadline: { $gte: new Date() } },
+  ],
+});
+
+export const getPublishedJobs = async (
+  filters: PublishedJobsFilters
+): Promise<{
+  jobs: PublicJob[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> => {
+  const page = filters.page ?? 1;
+  const limit = filters.limit ?? 20;
+  const conditions: FilterQuery<IJob>[] = [getPublishedJobBaseFilter()];
+
+  if (filters.search) {
+    const search = filters.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    conditions.push({
+      $or: [
+        { jobId: { $regex: search, $options: "i" } },
+        { jobTitle: { $regex: search, $options: "i" } },
+        { location: { $regex: search, $options: "i" } },
+        { publicJD: { $regex: search, $options: "i" } },
+        { mandatorySkills: { $regex: search, $options: "i" } },
+        { preferredSkills: { $regex: search, $options: "i" } },
+      ],
+    });
+  }
+  if (filters.location) {
+    conditions.push({
+      location: {
+        $regex: filters.location.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        $options: "i",
+      },
+    });
+  }
+  if (filters.workMode) conditions.push({ workMode: filters.workMode });
+
+  const query: FilterQuery<IJob> = { $and: conditions };
+  const [jobs, total] = await Promise.all([
+    Job.find(query)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    Job.countDocuments(query),
+  ]);
+
+  return {
+    jobs: jobs.map(toPublicJob),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+};
+
+export const getPublishedJobByJobId = async (
+  jobId: string
+): Promise<PublicJob | null> => {
+  const job = await Job.findOne({
+    jobId: jobId.toUpperCase(),
+    ...getPublishedJobBaseFilter(),
+  });
+  return job ? toPublicJob(job) : null;
 };
 
 // Get Job By ID
@@ -226,20 +438,163 @@ export const updateJob = async (
     }
   }
 
-  const job = await Job.findOneAndUpdate(
-    jobAccessFilter(access, id),
-    validatedData,
-    {
-      new: true,
-      runValidators: true,
-    }
-  );
+  const session = await mongoose.startSession();
+  try {
+    const updatedJob = await session.withTransaction(async () => {
+      const job = await Job.findOne(jobAccessFilter(access, id)).session(session);
+      if (!job) throw new Error("Job not found");
 
-  if (!job) {
-    throw new Error("Job not found");
+      const contentChanged = hasJDContentChange(job, validatedData);
+      if (contentChanged) {
+        await ensureCurrentJobVersion(job, access.userId, session);
+      }
+
+      job.set(validatedData);
+      if (contentChanged) job.currentJDVersion += 1;
+      const savedJob = await job.save({ session });
+
+      if (contentChanged) {
+        await createJobVersion(savedJob, access.userId, undefined, session);
+      }
+      return savedJob;
+    });
+    if (!updatedJob) throw new Error("Job not found");
+    return updatedJob;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const getJobVersionHistory = async (
+  id: string,
+  access: JobAccessContext
+): Promise<IJobVersion[]> => {
+  validateJobId(id);
+  const job = await Job.findOne(jobAccessFilter(access, id));
+  if (!job) throw new Error("Job not found");
+
+  await ensureCurrentJobVersion(job, access.userId);
+  return JobVersion.find({ job: job._id })
+    .sort({ version: -1 })
+    .select("-originalJDFile");
+};
+
+export const uploadOriginalJobDescription = async (
+  id: string,
+  file: Express.Multer.File,
+  format: "pdf" | "doc" | "docx",
+  access: JobAccessContext
+): Promise<IJobVersion> => {
+  validateJobId(id);
+  const existingJob = await Job.findOne(jobAccessFilter(access, id));
+  if (!existingJob) throw new Error("Job not found");
+
+  const fileName =
+    file.originalname
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/[\u0000-\u001f\u007f]/g, "")
+      .slice(0, 255) || `job-description.${format}`;
+  const session = await mongoose.startSession();
+  let uploadedPublicId: string | undefined;
+
+  try {
+    const uploadedFile = await uploadJobDescriptionToCloudinary(
+      file.buffer,
+      fileName,
+      format
+    );
+    uploadedPublicId = uploadedFile.public_id;
+    if (
+      uploadedFile.bytes !== file.size ||
+      !uploadedFile.public_id.startsWith("adp-softech/job-descriptions/")
+    ) {
+      throw Object.assign(
+        new Error("Job description storage returned invalid metadata"),
+        { statusCode: 502 }
+      );
+    }
+    const fileMetadata: OriginalJDFileMetadata = {
+      storageKey: uploadedFile.public_id,
+      fileName,
+      mimeType: file.mimetype,
+      fileSize: uploadedFile.bytes,
+      format,
+    };
+
+    const createdVersion = await session.withTransaction(async () => {
+      const job = await Job.findOne(jobAccessFilter(access, id)).session(session);
+      if (!job) throw new Error("Job not found");
+
+      await ensureCurrentJobVersion(job, access.userId, session);
+      job.currentJDVersion += 1;
+      job.originalJDFile = uploadedFile.public_id;
+      await job.save({ session });
+
+      return createJobVersion(
+        job,
+        access.userId,
+        fileMetadata,
+        session
+      );
+    });
+    if (!createdVersion) throw new Error("Job description version was not saved");
+    return createdVersion;
+  } catch (error: unknown) {
+    if (uploadedPublicId) {
+      try {
+        await cloudinary.uploader.destroy(uploadedPublicId, {
+          resource_type: "raw",
+          type: "private",
+        });
+      } catch {
+        console.error("Cloudinary job description cleanup failed.");
+      }
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const getOriginalJobDescriptionDownload = async (
+  id: string,
+  versionNumber: number,
+  access: JobAccessContext
+): Promise<{ url: string; expiresAt: number; version: number }> => {
+  validateJobId(id);
+  if (!Number.isInteger(versionNumber) || versionNumber < 1) {
+    throw new Error("Invalid job description version");
   }
 
-  return job;
+  const job = await Job.findOne(jobAccessFilter(access, id)).select("_id");
+  if (!job) throw new Error("Job not found");
+
+  const version = await JobVersion.findOne({
+    job: job._id,
+    version: versionNumber,
+  }).select("+originalJDFile");
+  if (!version) throw new Error("Job version not found");
+  if (
+    !version.originalJDFile ||
+    !/^adp-softech\/job-descriptions\/[A-Za-z0-9._-]+$/.test(
+      version.originalJDFile
+    ) ||
+    !version.originalJDFormat
+  ) {
+    throw new Error("Original job description file not found");
+  }
+
+  const expiresAt = Math.floor(Date.now() / 1000) + 300;
+  return {
+    url: generateJobDescriptionDownloadUrl(
+      version.originalJDFile,
+      version.originalJDFormat,
+      expiresAt
+    ),
+    expiresAt,
+    version: version.version,
+  };
 };
 
 // Update Job Status

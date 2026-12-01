@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authMiddleware } from "../middleware/auth.middleware";
-import { authorizeRoles } from "../middleware/role.middleware";
+import { authorizePermission } from "../middleware/role.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import {
   resumeParamsSchema,
@@ -19,11 +19,11 @@ const router = Router();
 
 // Authentication and authorization
 router.use(authMiddleware);
-router.use(authorizeRoles("super_admin", "recruiter"));
 
 // Upload resume
 router.post(
   "/:candidateId/upload",
+  authorizePermission("candidates.edit"),
   validateRequest({ params: resumeVersionParamsSchema }),
   resumeUpload,
   uploadResumeController
@@ -32,6 +32,7 @@ router.post(
 // Get all resumes of a candidate
 router.get(
   "/:candidateId",
+  authorizePermission("candidates.view"),
   validateRequest({ params: resumeVersionParamsSchema }),
   getCandidateResumesController
 );
@@ -39,6 +40,7 @@ router.get(
 // Get latest resume of a candidate
 router.get(
   "/:candidateId/latest",
+  authorizePermission("candidates.view"),
   validateRequest({ params: resumeVersionParamsSchema }),
   getLatestResumeController
 );
@@ -46,12 +48,14 @@ router.get(
 // Get resume version history
 router.get(
   "/:candidateId/versions",
+  authorizePermission("candidates.view"),
   validateRequest({ params: resumeVersionParamsSchema }),
   getResumeVersionHistoryController
 );
 // Download resume
 router.get(
   "/:candidateId/:resumeId/download",
+  authorizePermission("candidates.view"),
   validateRequest({ params: resumeParamsSchema }),
   downloadResumeController
 );

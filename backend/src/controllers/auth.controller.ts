@@ -66,6 +66,7 @@ export const createRecruiterController = async (
           module: "USER",
           description: "Recruiter created successfully",
           entityId: recruiter.id.toString(),
+          metadata: { roleId: recruiter.roleId?.toString() },
         });
       } finally {
         req.user = authenticatedUser;
@@ -85,10 +86,16 @@ export const createRecruiterController = async (
         error !== null &&
         "code" in error &&
         error.code === 11000);
-    const statusCode = isDuplicateEmail ? 409 : 500;
+    const isInvalidRole =
+      error instanceof Error && error.message === "Recruiter role was not found";
+    const statusCode = isDuplicateEmail ? 409 : isInvalidRole ? 400 : 500;
     const message = isDuplicateEmail
       ? "Email is already registered"
-      : "Failed to create recruiter";
+      : isInvalidRole
+        ? error instanceof Error
+          ? error.message
+          : "Invalid recruiter role"
+        : "Failed to create recruiter";
 
     res.status(statusCode).json({
       success: false,

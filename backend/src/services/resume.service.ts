@@ -1,13 +1,21 @@
+import mongoose from "mongoose";
 import Resume from "../models/Resume";
 import Candidate from "../models/Candidate";
 import Application from "../models/Application";
 import {
+  getApplicationAccessFilter,
   getAccessibleJobIds,
   type ApplicationAccessContext,
 } from "./applicationAccess.service";
-import { uploadResumeToCloudinary } from "../storage/storage.service";
-import { v2 as cloudinary } from "cloudinary";
 import { generateResumeDownloadUrl } from "../storage/storage.service";
+import { createResumeVersion } from "./resumeUpload.service";
+const DOWNLOAD_FORMAT_BY_MIME_TYPE: Record<string, string> = {
+  "application/pdf": "pdf",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+    "docx",
+};
+
 const verifyCandidateAccess = async (
   candidateId: string,
   access: ApplicationAccessContext
@@ -37,53 +45,78 @@ const verifyCandidateAccess = async (
   }
 };
 
+const getAccessibleResumeIds = async (
+  candidateId: string,
+  access: ApplicationAccessContext
+): Promise<string[] | null> => {
+  const accessibleJobIds = await getAccessibleJobIds(access);
+  if (accessibleJobIds === null) return null;
+
+  const applications = await Application.find({
+    candidate: candidateId,
+    job: { $in: accessibleJobIds },
+  }).select("resume submissionHistory.resume");
+  if (applications.length === 0) {
+    throw new Error("Access denied to this candidate");
+  }
+
+  return [
+    ...new Set(
+      applications.flatMap((application) => [
+        ...(application.resume ? [application.resume.toString()] : []),
+        ...application.submissionHistory.flatMap((submission) =>
+          submission.resume ? [submission.resume.toString()] : []
+        ),
+      ])
+    ),
+  ];
+};
+
 // Upload resume and save metadata
 export const uploadCandidateResume = async (
   candidateId: string,
   file: Express.Multer.File,
-  access: ApplicationAccessContext
+  access: ApplicationAccessContext,
+  detectedMimeType = file.mimetype,
+  applicationId?: string
 ) => {
   await verifyCandidateAccess(candidateId, access);
 
-  // Find the latest resume version
-  const latestResume = await Resume.findOne({ candidate: candidateId })
-    .sort({ version: -1 })
-    .select("version");
-
-  const nextVersion = latestResume ? latestResume.version + 1 : 1;
-
-  // Upload file to Cloudinary
-  const uploadedFile = await uploadResumeToCloudinary(
-    file.buffer,
-    file.originalname
-  );
-
-  try {
-    // Save resume metadata to MongoDB
-    const resume = await Resume.create({
-      candidate: candidateId,
-      originalFileName: file.originalname,
-      mimeType: file.mimetype,
-      fileSize: file.size,
-      storageKey: uploadedFile.public_id,
-      version: nextVersion,
-      uploadedAt: new Date(),
-    });
-
-    return resume;
-  } catch (error) {
-    // Delete Cloudinary file if database save fails
-    try {
-      await cloudinary.uploader.destroy(uploadedFile.public_id, {
-        resource_type: "raw",
-        type: "private",
-      });
-    } catch (cleanupError) {
-      console.error("Cloudinary cleanup failed:", cleanupError);
-    }
-
-    throw error;
+  if (applicationId && !mongoose.Types.ObjectId.isValid(applicationId)) {
+    throw new Error("Invalid application ID");
   }
+  if (access.role === "recruiter" && !applicationId) {
+    throw Object.assign(
+      new Error("Application ID is required when a recruiter uploads a resume"),
+      { statusCode: 400 }
+    );
+  }
+
+  const application = applicationId
+    ? await Application.findOne({
+        _id: applicationId,
+        candidate: candidateId,
+        ...(await getApplicationAccessFilter(access)),
+      })
+    : null;
+  if (applicationId && !application) {
+    throw Object.assign(new Error("Application not found"), {
+      statusCode: 404,
+    });
+  }
+
+  const resume = await createResumeVersion(candidateId, file, detectedMimeType);
+  if (application) {
+    application.resume = resume._id;
+    application.resumeVersion = resume.version;
+    application.submissionHistory.push({
+      resume: resume._id,
+      resumeVersion: resume.version,
+      submittedAt: new Date(),
+    });
+    await application.save();
+  }
+  return resume;
 };
 
 // Get all resumes
@@ -93,7 +126,11 @@ export const getCandidateResumes = async (
 ) => {
   await verifyCandidateAccess(candidateId, access);
 
-  return Resume.find({ candidate: candidateId })
+  const resumeIds = await getAccessibleResumeIds(candidateId, access);
+  return Resume.find({
+    candidate: candidateId,
+    ...(resumeIds === null ? {} : { _id: { $in: resumeIds } }),
+  })
     .sort({ version: -1 })
     .select("-storageKey");
 };
@@ -105,7 +142,11 @@ export const getLatestResume = async (
 ) => {
   await verifyCandidateAccess(candidateId, access);
 
-  return Resume.findOne({ candidate: candidateId })
+  const resumeIds = await getAccessibleResumeIds(candidateId, access);
+  return Resume.findOne({
+    candidate: candidateId,
+    ...(resumeIds === null ? {} : { _id: { $in: resumeIds } }),
+  })
     .sort({ version: -1 })
     .select("-storageKey");
 };
@@ -117,7 +158,11 @@ export const getResumeVersionHistory = async (
 ) => {
   await verifyCandidateAccess(candidateId, access);
 
-  return Resume.find({ candidate: candidateId })
+  const resumeIds = await getAccessibleResumeIds(candidateId, access);
+  return Resume.find({
+    candidate: candidateId,
+    ...(resumeIds === null ? {} : { _id: { $in: resumeIds } }),
+  })
     .sort({ version: -1 })
     .select("-storageKey");
 };
@@ -129,18 +174,32 @@ export const getResumeDownloadUrl = async (
 ) => {
   await verifyCandidateAccess(candidateId, access);
 
+  const accessibleResumeIds = await getAccessibleResumeIds(candidateId, access);
+  if (
+    accessibleResumeIds !== null &&
+    !accessibleResumeIds.includes(resumeId)
+  ) {
+    throw new Error("Resume not found");
+  }
   const resume = await Resume.findOne({
     _id: resumeId,
     candidate: candidateId,
-  });
+  }).select("+storageKey");
 
   if (!resume) {
     throw new Error("Resume not found");
   }
+  const format = DOWNLOAD_FORMAT_BY_MIME_TYPE[resume.mimeType];
+  const extension = resume.originalFileName.split(".").pop()?.toLowerCase();
+  if (!format || extension !== format) {
+    throw Object.assign(new Error("Stored resume file metadata is invalid"), {
+      statusCode: 422,
+    });
+  }
 
   const downloadUrl = generateResumeDownloadUrl(
     resume.storageKey,
-    "pdf",
+    format,
     Math.floor(Date.now() / 1000) + 300
   );
 
