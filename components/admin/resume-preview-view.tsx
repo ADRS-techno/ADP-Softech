@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ChangeEvent } from "react";
+import { useState } from "react";
 import { RecruiterNotesPanel } from "@/components/admin/recruiter-notes-panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -29,73 +29,13 @@ function getScoreTone(score: number) {
 }
 
 export function ResumePreviewView({ resume: initialResume }: { resume: ResumeManagementRecord }) {
-  const [resume, setResume] = useState(initialResume);
+  const resume = initialResume;
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [feedback, setFeedback] = useState("");
 
   const candidate = candidateManagementRecords.find((item) => item.id === resume.candidateId);
   const applications = applicationManagementRecords.filter((item) => item.candidateId === resume.candidateId);
-  const applicationHref = applications[0] ? `/admin/applications/${applications[0].id}` : "/admin/applications";
   const matchedSkills = Math.min(resume.skills.length, Math.max(1, Math.round((resume.atsScore / 100) * resume.skills.length)));
   const isFallbackNeeded = resume.status === "ATS Pending" || resume.status === "ATS Failed";
-
-  function downloadResume() {
-    const content = [
-      `Resume preview for ${resume.title}`,
-      `Resume ID: ${resume.id}`,
-      `Version: ${resume.version}`,
-      `Role: ${resume.category}`,
-      `Location: ${resume.location}`,
-      `Experience: ${resume.experienceYears} years`,
-      `Skills: ${resume.skills.join(", ")}`,
-      `ATS score: ${resume.atsScore}%`,
-      "",
-      "This is illustrative demo content; the original resume file is not connected.",
-    ].join("\r\n");
-    const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${resume.id.toLowerCase()}-${resume.version}-preview.txt`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    setFeedback("Downloaded demo text preview (no live private file storage connected).");
-  }
-
-  function retryAtsParsing() {
-    setResume((current) => ({
-      ...current,
-      status: "Needs Review",
-      parseErrorReason: undefined,
-    }));
-    setFeedback("Queued ATS re-analysis in local demo state. Marked as Needs Review for recruiter verification.");
-  }
-
-  function handleVersionUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    if (!file) return;
-    if (!/\.(pdf|doc|docx)$/i.test(file.name)) {
-      setFeedback("Only PDF, DOC, or DOCX resume files are allowed.");
-      return;
-    }
-    const nextVersion = `v${resume.versions.length + 1}`;
-    setResume((current) => ({
-      ...current,
-      version: nextVersion,
-      detail: file.name,
-      date: "Just now",
-      status: "ATS Pending",
-      versions: [
-        {
-          version: nextVersion,
-          fileName: file.name,
-          uploadDate: "Just now",
-          atsScore: current.atsScore,
-        },
-        ...current.versions,
-      ],
-    }));
-    setFeedback(`Added ${nextVersion} (${file.name}) to local resume version history.`);
-  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-8 sm:py-10">
@@ -103,7 +43,12 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
         ← Back to resumes
       </Link>
 
-      <p className="mt-5 text-sm font-semibold uppercase tracking-[0.16em] text-blue-700">Resume detail · {resume.id}</p>
+      <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sample-resume-notice">
+        <h2 className="text-sm font-semibold text-amber-950" id="sample-resume-notice">Sample resume detail</h2>
+        <p className="mt-1 text-sm text-amber-900">This legacy page shows static demo data only. It is not connected to candidate records, stored files, ATS processing, or persisted notes. Use Resume Management for live candidate-scoped resume upload and download.</p>
+      </section>
+
+      <p className="mt-5 text-sm font-semibold uppercase tracking-[0.16em] text-blue-700">Sample resume detail · {resume.id}</p>
       <div className="mt-2 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>
           <h1 className="text-3xl font-semibold text-slate-950">{resume.title}</h1>
@@ -117,29 +62,23 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
           <div>
             <h2 className="text-sm font-semibold text-amber-950">
               {resume.status === "ATS Failed"
-                ? "ATS Analysis Failed – Manual Review Required"
-                : "ATS Analysis Pending – Manual Review Available"}
+                ? "Sample ATS analysis failed state"
+                : "Sample ATS analysis pending state"}
             </h2>
             <p className="mt-1 text-sm text-amber-900">
-              {resume.parseErrorReason ?? "Automated parsing is pending or incomplete. The application remains preserved for manual review."}
+              {resume.parseErrorReason ?? "Illustrative sample status only; no ATS analysis is connected to this page."}
             </p>
           </div>
-          <button
-            className="shrink-0 rounded-lg bg-amber-900 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-950"
-            onClick={retryAtsParsing}
-            type="button"
-          >
-            Retry ATS analysis
-          </button>
+          <span className="shrink-0 rounded-lg border border-amber-300 px-4 py-2 text-xs font-semibold text-amber-900">ATS retry unavailable in sample view</span>
         </section>
       )}
 
       <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: "ATS match score", value: `${resume.atsScore}%`, detail: "Illustrative match snapshot" },
-          { label: "Experience", value: `${resume.experienceYears} years`, detail: "Candidate-reported" },
-          { label: "Resume version", value: resume.version, detail: `${resume.versions.length} version${resume.versions.length === 1 ? "" : "s"} on record` },
-          { label: "Applications", value: String(applications.length), detail: "Linked application records" },
+          { label: "ATS match score", value: `${resume.atsScore}%`, detail: "Illustrative sample snapshot" },
+          { label: "Experience", value: `${resume.experienceYears} years`, detail: "Sample candidate data" },
+          { label: "Resume version", value: resume.version, detail: `${resume.versions.length} sample version${resume.versions.length === 1 ? "" : "s"}` },
+          { label: "Applications", value: String(applications.length), detail: "Sample linked application records" },
         ].map((metric) => (
           <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" key={metric.label}>
             <p className="text-sm text-slate-500">{metric.label}</p>
@@ -153,7 +92,7 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
         <div className="space-y-6">
           <section aria-labelledby="candidate-information-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><h2 className="text-lg font-semibold text-slate-950" id="candidate-information-heading">Candidate Information</h2><p className="mt-1 text-sm text-slate-500">Contact and availability details associated with this resume.</p></div>
+              <div><h2 className="text-lg font-semibold text-slate-950" id="candidate-information-heading">Sample Candidate Information</h2><p className="mt-1 text-sm text-slate-500">Illustrative contact and availability details associated with this sample resume.</p></div>
               {candidate && <Link className="text-sm font-semibold text-blue-700 hover:text-blue-900" href={`/admin/candidates/${candidate.id}`}>Open candidate profile →</Link>}
             </div>
             <dl className="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -204,10 +143,7 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
           <section aria-labelledby="versions-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-slate-950" id="versions-heading">Resume Versions</h2>
-              <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                + Upload new version
-                <input accept=".pdf,.doc,.docx" className="sr-only" onChange={handleVersionUpload} type="file" />
-              </label>
+              <span className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-500">Upload new version unavailable in sample view</span>
             </div>
             <div className="mt-4 divide-y divide-slate-100">
               {resume.versions.map((version) => (
@@ -220,7 +156,7 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
           </section>
 
           <RecruiterNotesPanel
-            description="Private notes for recruiter follow-up. Changes remain local to this demo."
+            description="Static sample notes only; this page has no persisted resume-notes integration."
             initialNotes={[
               {
                 id: `${resume.id}-review-note`,
@@ -233,8 +169,8 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
           />
 
           <section aria-labelledby="application-history-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold text-slate-950" id="application-history-heading">Application History</h2><Link className="text-sm font-semibold text-blue-700 hover:text-blue-900" href={applicationHref}>View applications →</Link></div>
-            {applications.length > 0 ? <div className="mt-4 space-y-3">{applications.map((application) => <Link className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4 hover:border-blue-200 hover:bg-blue-50/40" href={`/admin/applications/${application.id}`} key={application.id}><div><p className="font-semibold text-slate-900">{application.jobTitle}</p><p className="mt-1 text-sm text-slate-500">{application.id} · {application.jobId} (JD {application.jdVersion}) · {application.submissionDate}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold text-slate-700">ATS {application.atsScore}</span><StatusBadge label={application.status} tone="info" /></div></Link>)}</div> : <p className="mt-4 text-sm text-slate-500">No linked applications in the sample records.</p>}
+            <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold text-slate-950" id="application-history-heading">Sample Application History</h2><span className="text-sm font-semibold text-slate-500">Not linked to live applications</span></div>
+            {applications.length > 0 ? <div className="mt-4 space-y-3">{applications.map((application) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4" key={application.id}><div><p className="font-semibold text-slate-900">{application.jobTitle}</p><p className="mt-1 text-sm text-slate-500">{application.id} · {application.jobId} (JD {application.jdVersion}) · {application.submissionDate}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold text-slate-700">ATS {application.atsScore}</span><StatusBadge label={application.status} tone="info" /></div></div>)}</div> : <p className="mt-4 text-sm text-slate-500">No linked applications in the sample records.</p>}
           </section>
         </div>
 
@@ -242,12 +178,11 @@ export function ResumePreviewView({ resume: initialResume }: { resume: ResumeMan
           <section aria-labelledby="quick-actions-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="font-semibold text-slate-950" id="quick-actions-heading">Quick Actions</h2>
             <div className="mt-4 space-y-2.5">
-              <button className="w-full rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800" onClick={() => { setPreviewOpen((open) => !open); setFeedback(""); }} type="button">{previewOpen ? "Close resume preview" : "View Resume"}</button>
-              <button className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={downloadResume} type="button">Download Resume</button>
-              {candidate && <Link className="block w-full rounded-lg border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50" href={`/admin/candidates/${candidate.id}`}>Candidate Profile</Link>}
-              <Link className="block w-full rounded-lg border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50" href={applicationHref}>Application History</Link>
+              <button className="w-full rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800" onClick={() => setPreviewOpen((open) => !open)} type="button">{previewOpen ? "Close sample preview" : "Open sample preview"}</button>
+              <button className="w-full cursor-not-allowed rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-400" disabled type="button">Download unavailable in sample view</button>
+              {candidate && <Link className="block w-full rounded-lg border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50" href={`/admin/candidates/${candidate.id}`}>Sample candidate profile</Link>}
+              <span className="block w-full cursor-not-allowed rounded-lg border border-slate-300 px-4 py-2.5 text-center text-sm font-semibold text-slate-400">Sample application history is not linked</span>
             </div>
-            {feedback && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-900" role="status">{feedback}</p>}
           </section>
         </aside>
       </div>

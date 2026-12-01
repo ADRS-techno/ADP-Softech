@@ -57,7 +57,7 @@ export function JobHighlightsSection() {
                 </h3>
 
                 <p className="mt-1.5 text-xs text-[#607D8B]">
-                  {job.location} • {job.experienceRange}
+                  {job.location} • {job.experience}
                 </p>
 
                 <p className="mt-3 text-sm text-[#3E5866] line-clamp-2 leading-relaxed">

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { ResumeSubmissionForm } from "@/components/public/resume-submission-form";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 
 export default function SubmitResumePage() {
   return (

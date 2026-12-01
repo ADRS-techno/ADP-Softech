@@ -5,7 +5,7 @@ export default function SuperAdminSettingsPage() {
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
       <SuperAdminPageHeader
-        description="Review organization-wide settings and sample platform preferences."
+        description="Review and update organization-wide settings."
         title="Platform Settings"
       />
       <PlatformSettingsForm />

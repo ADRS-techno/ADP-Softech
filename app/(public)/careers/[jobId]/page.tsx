@@ -62,7 +62,7 @@ async function CareerDetailsContent({ params }: CareerDetailsPageProps) {
           </h1>
 
           <p className="mt-4 text-xs sm:text-sm text-[#DCEFF5]/90">
-            {job.location} • {job.workMode} • {job.employmentType} • Experience: {job.experienceRange}
+            {job.location} • {job.workMode} • {job.employmentType} • Experience: {job.experience}
           </p>
           <p className="mt-3 text-sm text-blue-200">
             Job ID: {job.jobId} · {job.experience} experience · Applications close {job.deadline}

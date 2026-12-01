@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PortalRouteGuard } from "@/components/auth/portal-route-guard";
 import { AdminPanelLayout } from "@/components/layouts/admin-panel-layout";
 import { ToastProvider } from "@/components/ui/toast";
 import type { NavigationLink } from "@/components/ui/navigation-link";
@@ -20,9 +21,11 @@ export default function SuperAdminLayout({
 }) {
   return (
     <ToastProvider>
-      <AdminPanelLayout navigation={navigation} panelName="Super Admin">
-        {children}
-      </AdminPanelLayout>
+      <PortalRouteGuard portal="super-admin">
+        <AdminPanelLayout navigation={navigation} panelName="Super Admin">
+          {children}
+        </AdminPanelLayout>
+      </PortalRouteGuard>
     </ToastProvider>
   );
 }
