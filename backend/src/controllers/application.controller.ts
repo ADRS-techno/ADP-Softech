@@ -9,9 +9,12 @@ import {
   getAllApplications,
   getApplicationById,
   updateApplicationStatus,
+  updateApplicationTags,
 } from "../services/application.service";
 import type { ApplicationAccessContext } from "../services/applicationAccess.service";
 import { requestApplicationVerification } from "../services/applicationVerification.service";
+import { validateResumeFileContent } from "../middleware/resumeUpload.middleware";
+import { isValidJobIdentifier } from "../utils/jobIdentifier";
 
 const forwardApplicationError = (
   error: unknown,
@@ -115,11 +118,18 @@ export const createApplicationController = async (
 
     if (
       !mongoose.Types.ObjectId.isValid(candidateId) ||
-      !mongoose.Types.ObjectId.isValid(jobId)
+      !isValidJobIdentifier(jobId)
     ) {
       res.status(400).json({
         success: false,
         message: "Invalid candidate or job ID",
+      });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({
+        success: false,
+        message: "Resume file is required",
       });
       return;
     }
@@ -128,19 +138,41 @@ export const createApplicationController = async (
       candidateId,
       jobId,
       verificationCode,
+      resumeFile: req.file,
+      resumeMimeType: req.file
+        ? (
+            await validateResumeFileContent(
+              req.file.buffer,
+              req.file.originalname,
+              req.file.mimetype
+            )
+          ).mime
+        : undefined,
     });
 
     await logApplicationAuditEvent(req, {
-      action: "CREATE",
+      action: application.resubmitted ? "UPDATE" : "CREATE",
       module: "APPLICATION",
-      description: "Application submitted successfully",
-      entityId: application._id.toString(),
+      description: application.resubmitted
+        ? "Application submission updated with a new resume"
+        : "Application submitted successfully",
+      entityId: application.application._id.toString(),
     });
 
-    res.status(201).json({
+    res.status(application.resubmitted ? 200 : 201).json({
       success: true,
-      message: "Application submitted successfully",
-      application,
+      message: application.resubmitted
+        ? "Application submission updated successfully"
+        : "Application submitted successfully",
+      application: {
+        applicationId: application.application.applicationId,
+        jobId: application.jobId,
+        jobTitle: application.jobTitle,
+        status: application.application.status,
+        appliedAt: application.application.appliedAt,
+        resumeVersion: application.application.resumeVersion,
+      },
+      resubmitted: application.resubmitted,
     });
   } catch (error: unknown) {
     forwardApplicationError(
@@ -174,7 +206,7 @@ export const requestApplicationVerificationController = async (
 
   if (
     !mongoose.Types.ObjectId.isValid(candidateId) ||
-    !mongoose.Types.ObjectId.isValid(jobId)
+    !isValidJobIdentifier(jobId)
   ) {
     res.status(400).json({
       success: false,
@@ -211,13 +243,41 @@ export const getAllApplicationsController = async (
   }
 
   try {
-    const { status, jobId, search } = req.query;
+    const {
+      status,
+      jobId,
+      search,
+      location,
+      minExperience,
+      maxExperience,
+      startDate,
+      endDate,
+      page,
+      limit,
+      sortBy,
+      sortOrder,
+    } = req.query;
 
-    const applications = await getAllApplications(
+    const result = await getAllApplications(
       {
         status: status as string,
         jobId: jobId as string,
         search: search as string,
+        location: location as string,
+        minExperience:
+          minExperience === undefined ? undefined : Number(minExperience),
+        maxExperience:
+          maxExperience === undefined ? undefined : Number(maxExperience),
+        startDate: startDate as string,
+        endDate: endDate as string,
+        page: page === undefined ? undefined : Number(page),
+        limit: limit === undefined ? undefined : Number(limit),
+        sortBy: sortBy as
+          | "createdAt"
+          | "updatedAt"
+          | "applicationId"
+          | "status",
+        sortOrder: sortOrder as "asc" | "desc",
       },
       access
     );
@@ -225,8 +285,9 @@ export const getAllApplicationsController = async (
     res.status(200).json({
       success: true,
       message: "Applications fetched successfully",
-      total: applications.length,
-      applications,
+      total: result.pagination.total,
+      pagination: result.pagination,
+      applications: result.applications,
     });
   } catch (error: unknown) {
     forwardApplicationError(error, next, 400, applicationQueryErrors);
@@ -340,5 +401,48 @@ export const updateApplicationStatusController = async (
     });
   } catch (error: unknown) {
     forwardApplicationError(error, next, 400, applicationStatusErrors);
+  }
+};
+
+export const updateApplicationTagsController = async (
+  req: AuthRequest & Request<{ id: string }, unknown, { tags: string[] }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const access = req.user;
+  if (!access) {
+    res.status(401).json({
+      success: false,
+      message: "Unauthorized access",
+    });
+    return;
+  }
+
+  try {
+    const application = await updateApplicationTags(
+      req.params.id,
+      req.body.tags,
+      access
+    );
+    await logApplicationAuditEvent(req, {
+      action: "UPDATE",
+      module: "APPLICATION",
+      description: "Application tags updated",
+      entityId: req.params.id,
+      metadata: { tags: application.tags },
+    });
+    res.status(200).json({
+      success: true,
+      message: "Application tags updated successfully",
+      application,
+    });
+  } catch (error: unknown) {
+    forwardApplicationError(
+      error,
+      next,
+      400,
+      new Set(["Invalid application ID", "Invalid application tags", "Application not found"]),
+      new Map([["Application not found", 404]])
+    );
   }
 };

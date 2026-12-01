@@ -6,6 +6,7 @@ export interface IResume extends Document {
   mimeType: string;
   fileSize: number;
   storageKey: string;
+  checksum?: string;
   version: number;
   uploadedAt: Date;
 }
@@ -41,6 +42,13 @@ const resumeSchema = new Schema<IResume>(
       type: String,
       required: true,
       trim: true,
+      select: false,
+    },
+
+    checksum: {
+      type: String,
+      match: /^[a-f0-9]{64}$/,
+      select: false,
     },
 
     version: {
@@ -64,5 +72,10 @@ resumeSchema.index(
   { candidate: 1, version: 1 },
   { unique: true }
 );
+resumeSchema.index(
+  { candidate: 1, checksum: 1 },
+  { unique: true, partialFilterExpression: { checksum: { $type: "string" } } }
+);
+resumeSchema.index({ checksum: 1 });
 
 export default mongoose.model<IResume>("Resume", resumeSchema);

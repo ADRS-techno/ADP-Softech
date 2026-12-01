@@ -10,23 +10,39 @@ import {
 import Candidate from "../models/Candidate";
 import PendingCandidate from "../models/PendingCandidate";
 import Job from "../models/Job";
+import { ensureCurrentJobVersion } from "./jobVersion.service";
 import { generateApplicationId } from "../utils/applicationId";
 import { finalizeCandidateIntake } from "./candidate.service";
+import Resume from "../models/Resume";
+import { createResumeVersion } from "./resumeUpload.service";
 import { createStatusHistory } from "./applicationStatusHistory.service";
 import { consumeApplicationVerification } from "./applicationVerification.service";
 import {
   getApplicationAccessFilter,
   type ApplicationAccessContext,
 } from "./applicationAccess.service";
+import {
+  findJobByIdentifier,
+  isValidJobIdentifier,
+} from "../utils/jobIdentifier";
 export interface CreateApplicationInput {
   candidateId: string;
   jobId: string;
   verificationCode: string;
+  resumeFile?: Express.Multer.File;
+  resumeMimeType?: string;
+}
+
+export interface CreatedApplicationResult {
+  application: IApplication;
+  jobId: string;
+  jobTitle: string;
+  resubmitted: boolean;
 }
 
 export const createApplication = async (
   applicationData: CreateApplicationInput
-): Promise<IApplication> => {
+): Promise<CreatedApplicationResult> => {
   if (
     !applicationData ||
     typeof applicationData.candidateId !== "string" ||
@@ -40,19 +56,23 @@ export const createApplication = async (
     throw new Error("Invalid candidate ID");
   }
 
-  if (!mongoose.Types.ObjectId.isValid(applicationData.jobId)) {
+  if (!isValidJobIdentifier(applicationData.jobId)) {
     throw new Error("Invalid job ID");
   }
 
   // Check job
-  const job = await Job.findById(applicationData.jobId);
+  const job = await findJobByIdentifier(applicationData.jobId);
 
   if (!job) {
     throw new Error("Job not found");
   }
 
   // Check whether job is active and public
-  if (job.status !== "active" || !job.isPublished) {
+  if (
+    job.status !== "active" ||
+    !job.isPublished ||
+    (job.deadline != null && job.deadline <= new Date())
+  ) {
     throw new Error("This job is not accepting applications");
   }
 
@@ -81,6 +101,25 @@ export const createApplication = async (
   if (applicant.consent !== true || !applicant.consentAt) {
     throw new Error("Consent is required");
   }
+  if (applicationData.resumeFile && !applicationData.resumeMimeType) {
+    throw new Error("Invalid application submission");
+  }
+
+  const existingCandidateForSubmission =
+    existingCandidate ??
+    (await Candidate.findOne({
+      email: applicant.email.trim().toLowerCase(),
+      mobileNumber: applicant.mobileNumber.trim(),
+    }));
+  const priorApplication = existingCandidateForSubmission
+    ? await Application.findOne({
+        candidate: existingCandidateForSubmission._id,
+        job: job._id,
+      })
+    : null;
+  if (priorApplication && !applicationData.resumeFile) {
+    throw new Error("Candidate has already applied for this job");
+  }
 
   if (!/^\d{6}$/.test(applicationData.verificationCode)) {
     throw Object.assign(new Error("Unable to verify applicant email"), {
@@ -104,18 +143,49 @@ export const createApplication = async (
     });
   }
 
-  // Check duplicate application
+  const jdVersion = await ensureCurrentJobVersion(job);
+
+  // An updated submission is accepted only with a new resume and recorded
+  // against the existing application instead of silently discarded.
   const existingApplication = await Application.findOne({
     candidate: candidate._id,
     job: job._id,
   });
 
   if (existingApplication) {
-    throw new Error("Candidate has already applied for this job");
+    if (!applicationData.resumeFile || !applicationData.resumeMimeType) {
+      throw new Error("Candidate has already applied for this job");
+    }
+
+    const resume = await createResumeVersion(
+      candidate._id.toString(),
+      applicationData.resumeFile,
+      applicationData.resumeMimeType
+    );
+    existingApplication.resume = resume._id;
+    existingApplication.resumeVersion = resume.version;
+    existingApplication.submissionHistory.push({
+      resume: resume._id,
+      resumeVersion: resume.version,
+      submittedAt: new Date(),
+    });
+    await existingApplication.save();
+    return {
+      application: existingApplication,
+      jobId: job.jobId,
+      jobTitle: job.jobTitle,
+      resubmitted: true,
+    };
   }
 
-  // Generate unique application ID
   const applicationId = await generateApplicationId();
+  const resume = applicationData.resumeFile
+    ? await createResumeVersion(
+        candidate._id.toString(),
+        applicationData.resumeFile,
+        applicationData.resumeMimeType ?? ""
+      )
+    : await Resume.findOne({ candidate: candidate._id }).sort({ version: -1 });
 
   // Create application
   let application: IApplication;
@@ -124,6 +194,19 @@ export const createApplication = async (
       applicationId,
       candidate: candidate._id,
       job: job._id,
+      jdVersion: jdVersion._id,
+      jdVersionNumber: jdVersion.version,
+      resume: resume?._id,
+      resumeVersion: resume?.version,
+      submissionHistory: resume
+        ? [
+            {
+              resume: resume._id,
+              resumeVersion: resume.version,
+              submittedAt: new Date(),
+            },
+          ]
+        : [],
     });
   } catch (error: unknown) {
     if (
@@ -138,7 +221,12 @@ export const createApplication = async (
     throw error;
   }
 
-  return application;
+  return {
+    application,
+    jobId: job.jobId,
+    jobTitle: job.jobTitle,
+    resubmitted: false,
+  };
 };
 
 export const getAllApplications = async (
@@ -146,6 +234,15 @@ export const getAllApplications = async (
     status?: string;
     jobId?: string;
     search?: string;
+    location?: string;
+    minExperience?: number;
+    maxExperience?: number;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    limit?: number;
+    sortBy?: "createdAt" | "updatedAt" | "applicationId" | "status";
+    sortOrder?: "asc" | "desc";
   },
   access: ApplicationAccessContext
 ) => {
@@ -169,19 +266,77 @@ export const getAllApplications = async (
     conditions.push({ job: filters.jobId });
   }
 
-  // Search candidate by name or email
+  // Search application ID, candidate name/email, and job ID/title.
   if (filters?.search) {
     const search = filters.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const candidates = await Candidate.find({
+    const [candidates, jobs] = await Promise.all([
+      Candidate.find({
+        $or: [
+          { fullName: { $regex: search, $options: "i" } },
+          { email: { $regex: search, $options: "i" } },
+          { mobileNumber: { $regex: search, $options: "i" } },
+          { currentLocation: { $regex: search, $options: "i" } },
+          { primarySkills: { $regex: search, $options: "i" } },
+        ],
+      }).select("_id"),
+      Job.find({
+        $or: [
+          { jobId: { $regex: search, $options: "i" } },
+          { jobTitle: { $regex: search, $options: "i" } },
+        ],
+      }).select("_id"),
+    ]);
+
+    conditions.push({
       $or: [
-        { fullName: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
+        { applicationId: { $regex: search, $options: "i" } },
+        { candidate: { $in: candidates.map((candidate) => candidate._id) } },
+        { job: { $in: jobs.map((job) => job._id) } },
       ],
+    });
+  }
+
+  if (filters.location) {
+    const location = filters.location.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const candidates = await Candidate.find({
+      currentLocation: { $regex: location, $options: "i" },
     }).select("_id");
+    conditions.push({
+      candidate: { $in: candidates.map((candidate) => candidate._id) },
+    });
+  }
 
-    const candidateIds = candidates.map((candidate) => candidate._id);
+  if (
+    filters.minExperience !== undefined ||
+    filters.maxExperience !== undefined
+  ) {
+    const experience: { $gte?: number; $lte?: number } = {};
+    if (filters.minExperience !== undefined) {
+      experience.$gte = filters.minExperience;
+    }
+    if (filters.maxExperience !== undefined) {
+      experience.$lte = filters.maxExperience;
+    }
+    const candidates = await Candidate.find({
+      totalExperience: experience,
+    }).select("_id");
+    conditions.push({
+      candidate: { $in: candidates.map((candidate) => candidate._id) },
+    });
+  }
 
-    conditions.push({ candidate: { $in: candidateIds } });
+  const appliedAt: { $gte?: Date; $lt?: Date } = {};
+  if (filters.startDate) {
+    appliedAt.$gte = new Date(`${filters.startDate}T00:00:00.000Z`);
+  }
+  if (filters.endDate) {
+    appliedAt.$lt = new Date(
+      new Date(`${filters.endDate}T00:00:00.000Z`).getTime() +
+        24 * 60 * 60 * 1000
+    );
+  }
+  if (Object.keys(appliedAt).length > 0) {
+    conditions.push({ appliedAt });
   }
 
   const accessFilter = await getApplicationAccessFilter(access);
@@ -196,12 +351,35 @@ export const getAllApplications = async (
         ? conditions[0]
         : { $and: conditions };
 
-  const applications = await Application.find(query)
-    .populate("candidate")
-    .populate("job")
-    .sort({ createdAt: -1 });
+  const page = filters.page ?? 1;
+  const limit = filters.limit ?? 20;
+  const skip = (page - 1) * limit;
+  const sortBy = filters.sortBy ?? "createdAt";
+  const sortOrder = filters.sortOrder === "asc" ? 1 : -1;
+  const [applications, total] = await Promise.all([
+    Application.find(query)
+      .populate("candidate")
+      .populate("job")
+      .populate("resume", "originalFileName mimeType fileSize version uploadedAt")
+      .populate(
+        "submissionHistory.resume",
+        "originalFileName mimeType fileSize version uploadedAt"
+      )
+      .sort({ [sortBy]: sortOrder, _id: sortOrder })
+      .skip(skip)
+      .limit(limit),
+    Application.countDocuments(query),
+  ]);
 
-  return applications;
+  return {
+    applications,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
 };
 
 export const getApplicationById = async (
@@ -218,7 +396,12 @@ export const getApplicationById = async (
     ...accessFilter,
   })
     .populate("candidate")
-    .populate("job");
+    .populate("job")
+    .populate("resume", "originalFileName mimeType fileSize version uploadedAt")
+    .populate(
+      "submissionHistory.resume",
+      "originalFileName mimeType fileSize version uploadedAt"
+    );
 
   if (!application) {
     throw new Error("Application not found");
@@ -226,6 +409,42 @@ export const getApplicationById = async (
 
   return application;
 };
+
+export const updateApplicationTags = async (
+  applicationId: string,
+  tags: string[],
+  access: ApplicationAccessContext
+): Promise<IApplication> => {
+  if (!mongoose.Types.ObjectId.isValid(applicationId)) {
+    throw new Error("Invalid application ID");
+  }
+  const accessFilter = await getApplicationAccessFilter(access);
+  const normalizedTags = tags.map((tag) => tag.trim());
+  if (
+    normalizedTags.length > 20 ||
+    normalizedTags.some((tag) => !tag || tag.length > 50) ||
+    new Set(normalizedTags.map((tag) => tag.toLowerCase())).size !==
+      normalizedTags.length
+  ) {
+    throw new Error("Invalid application tags");
+  }
+
+  const application = await Application.findOneAndUpdate(
+    { _id: applicationId, ...accessFilter },
+    { $set: { tags: normalizedTags } },
+    { new: true, runValidators: true }
+  )
+    .populate("candidate")
+    .populate("job")
+    .populate("resume", "originalFileName mimeType fileSize version uploadedAt")
+    .populate(
+      "submissionHistory.resume",
+      "originalFileName mimeType fileSize version uploadedAt"
+    );
+  if (!application) throw new Error("Application not found");
+  return application;
+};
+
 export const updateApplicationStatus = async (
   applicationId: string,
   status: ApplicationStatus,

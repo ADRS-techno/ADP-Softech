@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getStatusHistoryController } from "../controllers/applicationStatusHistory.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
-import { authorizeRoles } from "../middleware/role.middleware";
+import { authorizePermission } from "../middleware/role.middleware";
 
 const router = Router();
 
@@ -9,7 +9,7 @@ const router = Router();
 router.get(
   "/:applicationId",
   authMiddleware,
-  authorizeRoles("super_admin", "recruiter"),
+  authorizePermission("applications.view"),
   getStatusHistoryController
 );
 

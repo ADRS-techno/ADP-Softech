@@ -19,6 +19,7 @@ export interface IJob extends Document {
   jobTitle: string;
   client: Types.ObjectId;
   originalJDFile?: string;
+  currentJDVersion: number;
   publicJD?: string;
   minExperience: number;
   maxExperience: number;
@@ -67,6 +68,14 @@ const jobSchema = new Schema<IJob>(
 
     originalJDFile: {
       type: String,
+      select: false,
+    },
+
+    currentJDVersion: {
+      type: Number,
+      required: true,
+      min: 1,
+      default: 1,
     },
 
     publicJD: {

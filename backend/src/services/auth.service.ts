@@ -1,6 +1,7 @@
 
 import bcrypt from "bcrypt";
 import User, { type IUser } from "../models/User";
+import Role from "../models/Role";
 import {
   loginSchema,
   createRecruiterSchema,
@@ -52,6 +53,7 @@ export const loginUser = async (data: LoginInput) => {
       name: user.name,
       email: user.email,
       role: user.role,
+      roleId: user.roleId,
       status: user.status,
       lastLogin: user.lastLogin,
     },
@@ -67,7 +69,12 @@ export const createRecruiter = async (data: CreateRecruiterInput) => {
     );
   }
 
-  const { name, email, password } = validation.data;
+  const { name, email, password, roleId } = validation.data;
+
+  if (roleId) {
+    const role = await Role.findOne({ _id: roleId, isSystemRole: false });
+    if (!role) throw new Error("Recruiter role was not found");
+  }
 
   // 1. Check if email already exists
   const existingUser = await User.findOne({ email });
@@ -87,6 +94,7 @@ export const createRecruiter = async (data: CreateRecruiterInput) => {
       email,
       password: hashedPassword,
       role: "recruiter",
+      roleId,
       status: "active",
       isEmailVerified: true,
     });
@@ -109,6 +117,7 @@ export const createRecruiter = async (data: CreateRecruiterInput) => {
     name: recruiter.name,
     email: recruiter.email,
     role: recruiter.role,
+    roleId: recruiter.roleId,
     status: recruiter.status,
     createdAt: recruiter.createdAt,
   };

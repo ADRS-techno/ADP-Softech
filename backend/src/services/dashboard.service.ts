@@ -4,10 +4,12 @@ import mongoose, {
   type Types,
 } from "mongoose";
 import Application, { type IApplication } from "../models/Application";
+import ATSAnalysis, { type IATSAnalysis } from "../models/ATSAnalysis";
 import Candidate from "../models/Candidate";
 import Job, { type IJob } from "../models/Job";
 import type { ApplicationAccessContext } from "./applicationAccess.service";
 import { getAccessibleJobIds } from "./applicationAccess.service";
+import { getATSConfiguration } from "./ats.service";
 import type { DashboardFilters } from "../validators/dashboard.validator";
 
 interface JobScopeAggregation {
@@ -41,6 +43,18 @@ export interface DashboardData extends DashboardSummary {
   activeJDs: number;
   totalCandidates: number;
   applicationsByJD: ApplicationsByJob[];
+  atsMatchDistribution: {
+    total: number;
+    strongMatch: number;
+    goodMatch: number;
+    moderateMatch: number;
+    lowMatch: number;
+    scoreBands: {
+      strongMatchMin: number;
+      goodMatchMin: number;
+      moderateMatchMin: number;
+    };
+  };
 }
 
 const emptySummary: DashboardSummary = {
@@ -139,7 +153,11 @@ export const getDashboardData = async (
           {
             $group: {
               _id: null,
-              newApplications: { $sum: 1 },
+              newApplications: {
+                $sum: {
+                  $cond: [{ $eq: ["$status", "new_application"] }, 1, 0],
+                },
+              },
               shortlisted: {
                 $sum: {
                   $cond: [{ $eq: ["$status", "shortlisted"] }, 1, 0],
@@ -240,11 +258,141 @@ export const getDashboardData = async (
   const totalCandidates = isUnfilteredSuperAdmin
     ? allCandidateCounts[0]?.count ?? 0
     : applicationAggregation?.candidateCount[0]?.count ?? 0;
+  const atsConfiguration = await getATSConfiguration();
+  const atsMatch: FilterQuery<IATSAnalysis> = {
+    processingStatus: "completed",
+    job: { $in: scopedJobIds },
+  };
+  const atsCreatedAt: { $gte?: Date; $lt?: Date } = {};
+  if (filters.startDate) {
+    atsCreatedAt.$gte = new Date(
+      `${filters.startDate}T00:00:00.000Z`
+    );
+  }
+  if (filters.endDate) {
+    atsCreatedAt.$lt = new Date(
+      new Date(`${filters.endDate}T00:00:00.000Z`).getTime() +
+        24 * 60 * 60 * 1000
+    );
+  }
+  const atsDatePipeline: PipelineStage[] = Object.keys(atsCreatedAt).length
+    ? [
+        {
+          $lookup: {
+            from: Application.collection.name,
+            localField: "_id",
+            foreignField: "_id",
+            as: "applicationRecord",
+          },
+        },
+        { $unwind: "$applicationRecord" },
+        { $match: { "applicationRecord.appliedAt": atsCreatedAt } },
+      ]
+    : [];
+  const [atsDistribution] = await ATSAnalysis.aggregate<{
+    total: number;
+    strongMatch: number;
+    goodMatch: number;
+    moderateMatch: number;
+    lowMatch: number;
+  }>([
+    { $match: atsMatch },
+    { $sort: { createdAt: -1 } },
+    {
+      $group: {
+        _id: "$application",
+        score: { $first: "$overallScore" },
+      },
+    },
+    ...atsDatePipeline,
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        strongMatch: {
+          $sum: {
+            $cond: [
+              { $gte: ["$score", atsConfiguration.scoreBands.strongMatchMin] },
+              1,
+              0,
+            ],
+          },
+        },
+        goodMatch: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  {
+                    $gte: [
+                      "$score",
+                      atsConfiguration.scoreBands.goodMatchMin,
+                    ],
+                  },
+                  {
+                    $lt: [
+                      "$score",
+                      atsConfiguration.scoreBands.strongMatchMin,
+                    ],
+                  },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        moderateMatch: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  {
+                    $gte: [
+                      "$score",
+                      atsConfiguration.scoreBands.moderateMatchMin,
+                    ],
+                  },
+                  {
+                    $lt: ["$score", atsConfiguration.scoreBands.goodMatchMin],
+                  },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        lowMatch: {
+          $sum: {
+            $cond: [
+              {
+                $lt: [
+                  "$score",
+                  atsConfiguration.scoreBands.moderateMatchMin,
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
 
   return {
     activeJDs: jobAggregation?.activeJDs[0]?.count ?? 0,
     ...summary,
     totalCandidates,
     applicationsByJD: applicationAggregation?.applicationsByJD ?? [],
+    atsMatchDistribution: {
+      total: atsDistribution?.total ?? 0,
+      strongMatch: atsDistribution?.strongMatch ?? 0,
+      goodMatch: atsDistribution?.goodMatch ?? 0,
+      moderateMatch: atsDistribution?.moderateMatch ?? 0,
+      lowMatch: atsDistribution?.lowMatch ?? 0,
+      scoreBands: atsConfiguration.scoreBands,
+    },
   };
 };

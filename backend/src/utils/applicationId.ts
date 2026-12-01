@@ -1,5 +1,6 @@
 
 import Application from "../models/Application";
+import { nextSequence } from "../services/sequence.service";
 
 export const generateApplicationId = async (): Promise<string> => {
   const today = new Date();
@@ -11,19 +12,28 @@ export const generateApplicationId = async (): Promise<string> => {
 
   const prefix = `ADP-APP-${datePart}`;
 
-  const lastApplication = await Application.findOne({
-    applicationId: { $regex: `^${prefix}` },
-  }).sort({ applicationId: -1 });
-
-  let nextNumber = 1;
-
-  if (lastApplication) {
-    const lastNumber = parseInt(
-      lastApplication.applicationId.split("-").pop() || "0"
-    );
-
-    nextNumber = lastNumber + 1;
-  }
+  const [highest] = await Application.aggregate<{ maximum: number }>([
+    { $match: { applicationId: new RegExp(`^${prefix}-\\d+$`) } },
+    {
+      $project: {
+        sequence: {
+          $convert: {
+            input: {
+              $arrayElemAt: [{ $split: ["$applicationId", "-"] }, 3],
+            },
+            to: "long",
+            onError: 0,
+            onNull: 0,
+          },
+        },
+      },
+    },
+    { $group: { _id: null, maximum: { $max: "$sequence" } } },
+  ]);
+  const nextNumber = await nextSequence(
+    `application-id:${datePart}`,
+    highest?.maximum ?? 0
+  );
 
   return `${prefix}-${String(nextNumber).padStart(4, "0")}`;
 };

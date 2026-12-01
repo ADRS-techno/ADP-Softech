@@ -42,7 +42,12 @@ export const createCandidateController = async (
     res.status(201).json({
       success: true,
       message: "Candidate created successfully",
-      candidate,
+      candidate: {
+        id: candidate._id,
+        fullName: candidate.fullName,
+        email: candidate.email,
+        expiresAt: candidate.expiresAt,
+      },
     });
   } catch (error: unknown) {
     const isDuplicateCandidate =
@@ -54,11 +59,13 @@ export const createCandidateController = async (
         "code" in error &&
         error.code === 11000);
 
-    res.status(isDuplicateCandidate ? 409 : 500).json({
+    res.status(isDuplicateCandidate ? 409 : 400).json({
       success: false,
       message: isDuplicateCandidate
         ? "Candidate already exists with this email or mobile number"
-        : "Failed to create candidate",
+        : error instanceof Error
+          ? error.message
+          : "Invalid candidate submission",
     });
   }
 };

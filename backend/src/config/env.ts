@@ -12,7 +12,17 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
 
-  FRONTEND_URL: z.string().default("http://localhost:3000"),
+  FRONTEND_URL: z
+    .string()
+    .default("http://localhost:3000,https://adp-softech.vercel.app")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+    )
+    .pipe(z.array(z.string().url()).min(1))
+    .transform((origins) => origins.map((origin) => new URL(origin).origin)),
 
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
 
