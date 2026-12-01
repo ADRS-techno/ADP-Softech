@@ -4,10 +4,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { openPositions } from "@/constants/public-content";
+import { isValidJobId, openPositions } from "@/constants/public-content";
 
 const maxResumeSize = 10 * 1024 * 1024; // 10 MB limit per DOCX
 const allowedResumeExtension = /\.(pdf|doc|docx)$/i;
@@ -114,14 +113,6 @@ const resumeSubmissionSchema = z
 
 type ResumeSubmissionValues = z.infer<typeof resumeSubmissionSchema>;
 
-interface SubmissionConfirmationData {
-  applicationId: string;
-  jobId: string;
-  jobTitle: string;
-  candidateName: string;
-  submittedAt: string;
-}
-
 const inputClasses =
   "mt-2 w-full rounded-xl border border-[#DCE8ED] bg-white px-3.5 py-2.5 text-sm text-[#152B38] outline-none transition placeholder:text-[#607D8B]/60 focus:border-[oklch(39.8%_0.07_227.392)] focus:ring-2 focus:ring-[#DCEFF5]";
 
@@ -155,7 +146,8 @@ export function ResumeSubmissionForm() {
   const {
     register,
     handleSubmit,
-    getValues,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<ResumeSubmissionValues>({
     resolver: zodResolver(resumeSubmissionSchema),
@@ -172,10 +164,18 @@ export function ResumeSubmissionForm() {
     },
   });
 
-  function onValidForm() {
-    const formValues = getValues();
+  // React Hook Form's watch API is designed for rendering current field values.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const enteredJobId = watch("jobId") ?? "";
+  const matchedJob = openPositions.find(
+    (job) => job.jobId === enteredJobId.trim() || job.id === enteredJobId.trim(),
+  );
+
+  function onSubmit(formValues: ResumeSubmissionValues) {
     const jobId = formValues.jobId.trim();
-    const matchingJob = openPositions.find((job) => job.jobId === jobId);
+    const matchingJob = openPositions.find(
+      (job) => job.jobId === jobId || job.id === jobId,
+    );
     if (!matchingJob) {
       setValidationMessage("The Job ID is invalid or the job is unavailable.");
       return;
@@ -185,7 +185,7 @@ export function ResumeSubmissionForm() {
       return;
     }
     setSubmittedApplication({
-      applicationId: `ADP-APP-20261126-${String(openPositions.indexOf(matchingJob) + 1).padStart(4, "0")}`,
+      applicationId: generateApplicationId(),
       jobId: matchingJob.jobId,
       jobTitle: matchingJob.title,
     });
@@ -226,6 +226,11 @@ export function ResumeSubmissionForm() {
           Complete each field below. This form is validated locally and is not
           connected to a submission service.
         </p>
+        {validationMessage ? (
+          <p className="mt-3 text-sm font-semibold text-rose-600" role="alert">
+            {validationMessage}
+          </p>
+        ) : null}
       </div>
 
       {/* Selected Job Card Preview */}
@@ -244,7 +249,7 @@ export function ResumeSubmissionForm() {
               {matchedJob.title}
             </h3>
             <p className="text-xs text-[#4F6A78]">
-              {matchedJob.location} • {matchedJob.workMode} • {matchedJob.experienceRange}
+              {matchedJob.location} • {matchedJob.workMode} • {matchedJob.experience}
             </p>
           </div>
           <Link
@@ -268,8 +273,7 @@ export function ResumeSubmissionForm() {
                 key={j.id}
                 type="button"
                 onClick={() => {
-                  setValue("jobId", j.id, { shouldValidate: true });
-                  setEnteredJobId(j.id);
+                  setValue("jobId", j.jobId, { shouldValidate: true });
                 }}
                 className="font-mono font-bold text-[#07394B] underline mx-1"
               >
@@ -289,7 +293,6 @@ export function ResumeSubmissionForm() {
           </label>
           <input
             {...register("jobId", {
-              onChange: (e) => setEnteredJobId(e.target.value),
             })}
             aria-describedby={errors.jobId ? "job-id-error" : undefined}
             aria-invalid={Boolean(errors.jobId)}

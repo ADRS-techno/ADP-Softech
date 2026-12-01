@@ -13,13 +13,6 @@ type CareerOpenRolesProps = {
 const selectClasses =
   "mt-2 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs sm:text-sm text-[#152B38] outline-none transition focus:border-[oklch(39.8%_0.07_227.392)] focus:ring-2 focus:ring-[#DCEFF5]";
 
-const EMPLOYMENT_TYPE_OPTIONS = [
-  "Full-time",
-  "Part-time",
-  "Remote",
-  "Hybrid",
-] as const;
-
 export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("");
@@ -70,7 +63,7 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
         matchesSearch &&
         (!location || job.location === location) &&
         (!department || job.department === department) &&
-        (!employmentType || job.employmentType === employmentType) &&
+        matchesEmploymentType &&
         (!workMode || job.workMode === workMode) &&
         (!experience || job.experience === experience)
       );
@@ -179,7 +172,7 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
               value={employmentType}
             >
               <option value="">All Types</option>
-              {EMPLOYMENT_TYPE_OPTIONS.map((item) => (
+              {employmentTypes.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -244,7 +237,7 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
                     </h4>
 
                     <p className="mt-1 text-xs text-[#607D8B]">
-                      {job.location} • Experience: {job.experienceRange}
+                      {job.location} • Experience: {job.experience}
                     </p>
 
                     <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#3E5866]">

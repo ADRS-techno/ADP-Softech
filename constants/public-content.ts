@@ -7,7 +7,6 @@ export type PublicJob = {
   employmentType: string;
   workMode: string;
   experience: string;
-  skills: readonly string[];
   deadline: string;
   status: "Published" | "Closed";
   summary: string;
@@ -187,7 +186,6 @@ export const openPositions: readonly PublicJob[] = [
     employmentType: "Full-time",
     workMode: "Hybrid",
     experience: "5-8 years",
-    skills: ["React", "TypeScript", "Node.js"],
     deadline: "15 Dec 2026",
     status: "Published",
     summary:
@@ -222,7 +220,6 @@ export const openPositions: readonly PublicJob[] = [
     employmentType: "Full-time",
     workMode: "On-site",
     experience: "3-6 years",
-    skills: ["Recruitment", "Sourcing", "HR"],
     deadline: "12 Dec 2026",
     status: "Published",
     summary:
@@ -257,7 +254,6 @@ export const openPositions: readonly PublicJob[] = [
     employmentType: "Full-time",
     workMode: "Hybrid",
     experience: "6-10 years",
-    skills: ["Sales", "Partnerships", "SaaS"],
     deadline: "20 Dec 2026",
     status: "Published",
     summary:
@@ -294,6 +290,7 @@ export function getJobById(jobId: string): PublicJob | undefined {
   return openPositions.find(
     (job) =>
       job.id.toLowerCase() === normalized ||
+      job.jobId.toLowerCase() === normalized ||
       job.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") === normalized
   );
 }
