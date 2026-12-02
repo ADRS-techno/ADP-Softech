@@ -10,8 +10,53 @@ type ApplicationsListResponse = {
   success: boolean;
   message: string;
   total: number;
+  pagination: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
   applications: ApiApplication[];
 };
+
+export type ApplicationsQuery = {
+  status?: BackendApplicationStatus;
+  jobId?: string;
+  search?: string;
+  location?: string;
+  minExperience?: number;
+  maxExperience?: number;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: "createdAt" | "updatedAt" | "applicationId" | "status";
+  sortOrder?: "asc" | "desc";
+};
+
+export type ApplicationsPage = {
+  applications: ApiApplication[];
+  total: number;
+  pagination: ApplicationsListResponse["pagination"];
+};
+
+export async function getApplicationsPage(
+  params?: ApplicationsQuery,
+): Promise<ApplicationsPage> {
+  const response = await apiRequest<ApplicationsListResponse>("/applications", {
+    query: Object.fromEntries(
+      Object.entries(params ?? {}).map(([key, value]) => [
+        key,
+        value === undefined ? undefined : String(value),
+      ]),
+    ),
+  });
+  return {
+    applications: response.applications,
+    total: response.total,
+    pagination: response.pagination,
+  };
+}
 
 type ApplicationResponse = {
   success: boolean;
@@ -44,10 +89,7 @@ export async function getApplications(params?: {
   jobId?: string;
   search?: string;
 }): Promise<ApiApplication[]> {
-  const response = await apiRequest<ApplicationsListResponse>("/applications", {
-    query: params,
-  });
-  return response.applications;
+  return (await getApplicationsPage(params)).applications;
 }
 
 export async function getApplicationById(id: string): Promise<ApiApplication> {

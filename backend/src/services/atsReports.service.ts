@@ -151,6 +151,7 @@ const countByBandStages = (
     $group: {
       _id: null,
       total: { $sum: 1 },
+      averageScore: { $avg: "$overallScore" },
       strongMatch: {
         $sum: {
           $cond: [{ $gte: ["$overallScore", strongMin] }, 1, 0],
@@ -204,6 +205,7 @@ export const getATSScoreDistributionReport = async (
   const [result] = jobIds.length
     ? await ATSAnalysis.aggregate<{
         total: number;
+        averageScore: number | null;
         strongMatch: number;
         goodMatch: number;
         moderateMatch: number;
@@ -220,6 +222,10 @@ export const getATSScoreDistributionReport = async (
 
   return {
     total: result?.total ?? 0,
+    averageScore:
+      result?.averageScore == null
+        ? null
+        : Math.round(result.averageScore * 100) / 100,
     strongMatch: result?.strongMatch ?? 0,
     goodMatch: result?.goodMatch ?? 0,
     moderateMatch: result?.moderateMatch ?? 0,

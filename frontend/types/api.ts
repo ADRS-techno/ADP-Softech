@@ -121,8 +121,26 @@ export type ApiCandidateRef = {
   email?: string;
   mobileNumber?: string;
   location?: string;
+  currentLocation?: string;
   totalExperience?: number;
+  relevantExperience?: number;
+  currentNoticePeriod?: string;
   primarySkills?: string[];
+};
+
+export type ApiApplicationResume = {
+  _id: string;
+  originalFileName: string;
+  mimeType: string;
+  fileSize: number;
+  version: number;
+  uploadedAt: string;
+};
+
+export type ApiApplicationSubmission = {
+  resume?: string | ApiApplicationResume;
+  resumeVersion?: number;
+  submittedAt: string;
 };
 
 export type ApiApplication = {
@@ -130,10 +148,14 @@ export type ApiApplication = {
   applicationId: string;
   candidate: string | ApiCandidateRef;
   job: string | ApiJob;
+  resume?: string | ApiApplicationResume;
   status: BackendApplicationStatus;
   atsScore?: number;
-  resumeVersion?: string;
+  resumeVersion?: number;
   jdVersion?: string;
+  jdVersionNumber?: number;
+  tags?: string[];
+  submissionHistory?: ApiApplicationSubmission[];
   appliedAt: string;
   createdAt: string;
   updatedAt: string;
@@ -150,7 +172,7 @@ export type ApiApplicationNote = {
 export type ApiApplicationStatusHistory = {
   _id: string;
   application: string;
-  previousStatus?: BackendApplicationStatus;
+  previousStatus?: BackendApplicationStatus | null;
   newStatus: BackendApplicationStatus;
   changedBy?: string | ApiUser;
   remarks?: string;
