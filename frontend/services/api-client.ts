@@ -6,6 +6,14 @@ const API_BASE_URL =
 
 const SESSION_STORAGE_KEY = "adp_softech_auth_session";
 
+export function isAdminPreviewEnabled(): boolean {
+  if (process.env.NEXT_PUBLIC_ADMIN_PREVIEW === "true") {
+    return true;
+  }
+
+  return process.env.NODE_ENV === "development";
+}
+
 export class ApiClientError extends Error {
   status: number;
 

@@ -4,6 +4,7 @@ import { Suspense, useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useAuth } from "@/hooks/use-auth";
+import { isAdminPreviewEnabled } from "@/services/api-client";
 
 type Portal = "admin" | "super-admin";
 
@@ -24,12 +25,14 @@ function PortalRouteGuardContent({ children, portal }: PortalRouteGuardProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated, isVerifying, user } = useAuth(portal);
+  const isPreview = isAdminPreviewEnabled();
   const loginPath = portal === "super-admin" ? "/super-admin/login" : "/admin/login";
   const isLoginRoute = pathname === loginPath;
-  const hasRequiredRole = portal !== "super-admin" || user?.role === "super_admin";
+  const hasRequiredRole =
+    isPreview || portal !== "super-admin" || user?.role === "super_admin";
 
   useEffect(() => {
-    if (isLoginRoute || isVerifying) return;
+    if (isPreview || isLoginRoute || isVerifying) return;
 
     if (!isAuthenticated) {
       router.replace(loginPath);
@@ -39,11 +42,11 @@ function PortalRouteGuardContent({ children, portal }: PortalRouteGuardProps) {
     if (!hasRequiredRole) {
       router.replace("/admin/dashboard");
     }
-  }, [hasRequiredRole, isAuthenticated, isLoginRoute, isVerifying, loginPath, router]);
+  }, [hasRequiredRole, isAuthenticated, isLoginRoute, isPreview, isVerifying, loginPath, router]);
 
   if (isLoginRoute) return <>{children}</>;
 
-  if (isVerifying || !isAuthenticated || !hasRequiredRole) {
+  if (!isPreview && (isVerifying || !isAuthenticated || !hasRequiredRole)) {
     return <AccessCheckFallback />;
   }
 

@@ -8,6 +8,7 @@ const navigation: NavigationLink[] = [
   { href: "/admin/dashboard", label: "Dashboard" },
   { href: "/admin/jobs", label: "Jobs" },
   { href: "/admin/applications", label: "Applications" },
+  { href: "/admin/client-submissions", label: "Client Submissions" },
   { href: "/admin/candidates", label: "Candidates" },
   { href: "/admin/resumes", label: "Resumes" },
   { href: "/admin/ats", label: "ATS" },

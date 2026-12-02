@@ -24,6 +24,20 @@ All route pages are MVP placeholders; the shared directories are reserved for
 the corresponding implementation without adding candidate or employer
 portals.
 
+## Admin preview mode
+
+During `npm run dev`, direct navigation to `/admin/*` and `/super-admin/*`
+routes is allowed by the frontend route guard so the complete UI can be
+reviewed without a login session. This preview mode does not change backend
+authentication or authorization: protected API calls still require a valid
+token and role.
+
+To enable the same direct-URL preview in another environment, set:
+
+```bash
+NEXT_PUBLIC_ADMIN_PREVIEW=true
+```
+
 ## Public application email verification
 
 Public applications use a candidate intake followed by email verification:

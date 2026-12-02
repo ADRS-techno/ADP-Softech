@@ -19,6 +19,7 @@ export const routes = {
     resumes: "/admin/resumes",
     ats: "/admin/ats",
     reports: "/admin/reports",
+    clientSubmissions: "/admin/client-submissions",
   },
   superAdmin: {
     login: "/super-admin/login",

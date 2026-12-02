@@ -1,14 +1,25 @@
-import { notFound } from "next/navigation";
-import { resumeManagementRecords } from "@/constants/admin-content";
+import { redirect } from "next/navigation";
 import { ResumePreviewView } from "@/components/admin/resume-preview-view";
 
-export function generateStaticParams() {
-  return resumeManagementRecords.map((record) => ({ resumeId: record.id }));
-}
+type ResumeDetailPageProps = {
+  params: Promise<{ resumeId: string }>;
+  searchParams: Promise<{
+    candidateId?: string;
+    applicationId?: string;
+  }>;
+};
 
-export default async function ResumeDetailPage({ params }: { params: Promise<{ resumeId: string }> }) {
-  const { resumeId } = await params;
-  const resume = resumeManagementRecords.find((record) => record.id === resumeId);
-  if (!resume) notFound();
-  return <ResumePreviewView resume={resume} />;
+export default async function ResumeDetailPage({
+  params,
+  searchParams,
+}: ResumeDetailPageProps) {
+  const [{ resumeId }, query] = await Promise.all([params, searchParams]);
+  if (!query.candidateId) redirect("/admin/resumes");
+  return (
+    <ResumePreviewView
+      applicationId={query.applicationId}
+      candidateId={query.candidateId}
+      resumeId={resumeId}
+    />
+  );
 }
