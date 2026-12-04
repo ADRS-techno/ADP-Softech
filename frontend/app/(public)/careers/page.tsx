@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { openPositions } from "@/constants/public-content";
-import { CareerOpenRoles } from "@/components/public/career-open-roles";
+import { CareersPageClient } from "@/components/public/careers-page-client";
 
 export default function CareersPage() {
   return (
@@ -30,7 +29,7 @@ export default function CareersPage() {
 
       {/* Main Content Area */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 sm:py-18">
-        <CareerOpenRoles jobs={openPositions} />
+        <CareersPageClient />
       </section>
     </main>
   );
