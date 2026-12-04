@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useAsyncData } from "@/hooks/use-async-data";
+import { useAuth } from "@/hooks/use-auth";
 import { getJobs } from "@/services/jobs.service";
 import { exportATSReport, getATSResults } from "@/services/ats.service";
 import type {
@@ -104,6 +105,8 @@ function AnalysisLink({
 }
 
 export function AtsReportsLiveView() {
+  const { hasPermission } = useAuth("admin");
+  const canExportReports = hasPermission("reports.export");
   const [draft, setDraft] = useState<
     Omit<ATSResultsFilters, "page" | "limit">
   >({});
@@ -492,48 +495,50 @@ export function AtsReportsLiveView() {
               result for the full analysis, history, and recruiter workflow.
             </p>
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex">
-            <label className="sr-only" htmlFor="ats-export-type">
-              Export report type
-            </label>
-            <select
-              className="min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700 sm:text-sm"
-              id="ats-export-type"
-              onChange={(event) =>
-                setReportType(
-                  event.currentTarget.value as typeof reportType,
-                )
-              }
-              value={reportType}
-            >
-              <option value="distribution">Distribution report</option>
-              <option value="jobs">Jobs report</option>
-              <option value="skills">Skills report</option>
-              <option value="recruiters">Recruiters report</option>
-            </select>
-            <label className="sr-only" htmlFor="ats-export-format">
-              Export format
-            </label>
-            <select
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700 sm:text-sm"
-              id="ats-export-format"
-              onChange={(event) =>
-                setExportFormat(event.currentTarget.value as typeof exportFormat)
-              }
-              value={exportFormat}
-            >
-              <option value="csv">CSV</option>
-              <option value="xlsx">XLSX</option>
-            </select>
-            <button
-              className="col-span-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
-              disabled={isExporting}
-              onClick={() => void exportReport()}
-              type="button"
-            >
-              {isExporting ? "Exporting..." : "Export report"}
-            </button>
-          </div>
+          {canExportReports && (
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex">
+              <label className="sr-only" htmlFor="ats-export-type">
+                Export report type
+              </label>
+              <select
+                className="min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700 sm:text-sm"
+                id="ats-export-type"
+                onChange={(event) =>
+                  setReportType(
+                    event.currentTarget.value as typeof reportType,
+                  )
+                }
+                value={reportType}
+              >
+                <option value="distribution">Distribution report</option>
+                <option value="jobs">Jobs report</option>
+                <option value="skills">Skills report</option>
+                <option value="recruiters">Recruiters report</option>
+              </select>
+              <label className="sr-only" htmlFor="ats-export-format">
+                Export format
+              </label>
+              <select
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700 sm:text-sm"
+                id="ats-export-format"
+                onChange={(event) =>
+                  setExportFormat(event.currentTarget.value as typeof exportFormat)
+                }
+                value={exportFormat}
+              >
+                <option value="csv">CSV</option>
+                <option value="xlsx">XLSX</option>
+              </select>
+              <button
+                className="col-span-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
+                disabled={isExporting}
+                onClick={() => void exportReport()}
+                type="button"
+              >
+                {isExporting ? "Exporting..." : "Export report"}
+              </button>
+            </div>
+          )}
         </div>
 
         {exportError && (

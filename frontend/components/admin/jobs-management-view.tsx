@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useAsyncData } from "@/hooks/use-async-data";
+import { useAuth } from "@/hooks/use-auth";
 import { jobStatusLabel, workModeLabel } from "@/lib/admin-api-adapters";
 import { createJob, deleteJob, getJobs, updateJob } from "@/services/jobs.service";
 import { getClients } from "@/services/clients.service";
@@ -170,10 +171,18 @@ function FormSection({
 }
 
 export function JobsManagementView() {
+  const { user, hasPermission } = useAuth("admin");
+  const isSuperAdmin = user?.role === "super_admin";
+  const canCreateJob = hasPermission("jobs.create");
+  const canEditJob = hasPermission("jobs.edit");
+  const canDeleteJob = hasPermission("jobs.delete");
   const fetcher = useCallback(async (): Promise<JobManagementData> => {
-    const [jobs, clients] = await Promise.all([getJobs(), getClients()]);
+    const [jobs, clients] = await Promise.all([
+      getJobs(),
+      isSuperAdmin ? getClients().catch(() => []) : Promise.resolve([]),
+    ]);
     return { jobs, clients };
-  }, []);
+  }, [isSuperAdmin]);
   const { data, isLoading, error, refetch } = useAsyncData(fetcher);
   const formRef = useRef<HTMLFormElement>(null);
   const [form, setForm] = useState<JobFormState>(blankForm);
@@ -340,15 +349,17 @@ export function JobsManagementView() {
             hiring requirements organized.
           </p>
         </div>
-        <a
-          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-200"
-          href="#job-form"
-          onClick={() => {
-            if (editing) cancelEdit();
-          }}
-        >
-          Create job
-        </a>
+        {canCreateJob && (
+          <a
+            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-200"
+            href="#job-form"
+            onClick={() => {
+              if (editing) cancelEdit();
+            }}
+          >
+            Create job
+          </a>
+        )}
       </header>
 
       {feedback && (
@@ -375,11 +386,12 @@ export function JobsManagementView() {
         <StatCard label="Published" value={publishedCount} detail="Visible publication state" />
       </section>
 
-      <section
-        aria-labelledby="job-form-title"
-        className="mt-7 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
-        id="job-form"
-      >
+      {(canCreateJob || (Boolean(editing) && canEditJob)) && (
+        <section
+          aria-labelledby="job-form-title"
+          className="mt-7 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
+          id="job-form"
+        >
         <div className="flex flex-col justify-between gap-2 border-b border-slate-100 pb-5 sm:flex-row sm:items-start">
           <div>
             <h2 className="text-xl font-semibold text-slate-950" id="job-form-title">
@@ -691,6 +703,7 @@ export function JobsManagementView() {
           </div>
         </form>
       </section>
+      )}
 
       <section
         aria-labelledby="jobs-list-title"
@@ -797,7 +810,9 @@ export function JobsManagementView() {
                   <th className="px-4 py-3.5">Positions</th>
                   <th className="px-4 py-3.5">Workflow</th>
                   <th className="px-4 py-3.5">Publication</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
+                  {(canEditJob || canDeleteJob) && (
+                    <th className="px-5 py-3.5 text-right">Actions</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -838,24 +853,30 @@ export function JobsManagementView() {
                         tone={job.isPublished ? "success" : "neutral"}
                       />
                     </td>
-                    <td className="px-5 py-4">
-                      <div className="flex justify-end gap-3">
-                        <button
-                          className="text-sm font-semibold text-blue-700 hover:text-blue-900"
-                          onClick={() => beginEdit(job)}
-                          type="button"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="text-sm font-semibold text-rose-700 hover:text-rose-900"
-                          onClick={() => void remove(job)}
-                          type="button"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
+                    {(canEditJob || canDeleteJob) && (
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-3">
+                          {canEditJob && (
+                            <button
+                              className="text-sm font-semibold text-blue-700 hover:text-blue-900"
+                              onClick={() => beginEdit(job)}
+                              type="button"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {canDeleteJob && (
+                            <button
+                              className="text-sm font-semibold text-rose-700 hover:text-rose-900"
+                              onClick={() => void remove(job)}
+                              type="button"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

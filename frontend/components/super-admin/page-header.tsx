@@ -1,5 +1,3 @@
-import { StatusBadge } from "@/components/ui/status-badge";
-
 type SuperAdminPageHeaderProps = {
   title: string;
   description: string;
@@ -22,7 +20,6 @@ export function SuperAdminPageHeader({
         </h1>
         <p className="mt-3 max-w-2xl text-slate-600">{description}</p>
       </div>
-      <StatusBadge label="Sample data · not live" tone="info" />
     </header>
   );
 }

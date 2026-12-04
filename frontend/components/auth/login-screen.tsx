@@ -19,19 +19,17 @@ const portalContent = {
     featureDescription: "A focused workspace for the people, roles and decisions that move your hiring forward.",
     features: ["Manage jobs and applications", "Review candidates and ATS reports", "Track recruiting activity"],
     prompt: "Your next great hire starts here.",
-    dashboardHref: "/admin/dashboard",
   },
   "super-admin": {
     eyebrow: "Platform administration",
     panelName: "Super Admin",
     title: "Administrator access",
     description: "Sign in to manage platform users, access policies and recruitment operations.",
-    badge: "Restricted access · MFA ready",
+    badge: "Restricted admin access",
     featureTitle: "The platform, at your fingertips.",
     featureDescription: "A secure control center for configuring and overseeing your ADP Softech environment.",
     features: ["Manage users and permissions", "Review platform settings and content", "Monitor audit activity"],
     prompt: "Built for confident platform oversight.",
-    dashboardHref: "/super-admin/dashboard",
   },
 } as const;
 
@@ -49,8 +47,6 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
   const content = portalContent[portal];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [rememberMe, setRememberMe] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState("");
 
@@ -60,11 +56,6 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
       setFeedback("Enter both email address and password to continue.");
       return;
     }
-    if (portal === "super-admin" && mfaCode.trim() && !/^\d{6}$/.test(mfaCode.trim())) {
-      setFeedback("Enter a valid 6-digit MFA verification code or leave blank.");
-      return;
-    }
-
     setIsSubmitting(true);
     setFeedback("");
     try {
@@ -72,6 +63,11 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
       if (portal === "super-admin" && session.user.role !== "super_admin") {
         logoutSession();
         setFeedback("This account does not have Super Admin access.");
+        return;
+      }
+      if (portal === "admin" && session.user.role !== "recruiter") {
+        logoutSession();
+        setFeedback("Super Admin accounts must sign in through /super-admin/login.");
         return;
       }
       router.push(
@@ -88,10 +84,6 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
     } finally {
       setIsSubmitting(false);
     }
-  }
-
-  function handleForgotPassword() {
-    setFeedback("Password reset is not connected in this frontend demo.");
   }
 
   return (
@@ -155,18 +147,12 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
               </label>
 
               {portal === "super-admin" && (
-                <label className="block text-sm font-medium text-slate-700" htmlFor="super-admin-mfa">MFA code (optional in demo)
-                  <input autoComplete="one-time-code" className="mt-2 w-full rounded-xl border border-slate-200 bg-white/90 px-4 py-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-100" id="super-admin-mfa" inputMode="numeric" maxLength={6} name="mfaCode" onChange={(event) => { setMfaCode(event.currentTarget.value); setFeedback(""); }} placeholder="6-digit authenticator code" value={mfaCode} />
-                </label>
+                <p className="text-xs leading-5 text-slate-500">
+                  Use the active Super Admin account provisioned for this
+                  environment. Demo or recruiter accounts cannot access this
+                  portal.
+                </p>
               )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm text-slate-600" htmlFor={`${portal}-remember`}>
-                  <input checked={rememberMe} className="size-4 rounded border-slate-300 text-blue-700 accent-blue-700 focus:ring-blue-600" id={`${portal}-remember`} onChange={(event) => setRememberMe(event.currentTarget.checked)} type="checkbox" />
-                  Remember me
-                </label>
-                <button className="text-sm font-semibold text-blue-700 transition hover:text-blue-900" onClick={handleForgotPassword} type="button">Forgot password?</button>
-              </div>
 
               <button className="group flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-950/15 transition hover:-translate-y-0.5 hover:bg-blue-800 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60" disabled={isSubmitting} type="submit">
                 {isSubmitting ? "Signing in..." : "Sign In"}
@@ -178,14 +164,14 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
 
             <div className="mt-7 space-y-2 border-t border-slate-100 pt-5 text-center">
               <div className="flex flex-wrap items-center justify-center gap-4">
-                <Link className="text-xs font-semibold text-blue-700 transition hover:text-blue-900" href={content.dashboardHref}>
-                  Enter demo workspace →
-                </Link>
                 <Link className="text-xs font-medium text-slate-500 transition hover:text-blue-700" href="/">
                   Return to website
                 </Link>
               </div>
-              <p className="text-[11px] text-slate-400">Connected to backend authentication · Use demo workspace link if offline</p>
+              <p className="text-[11px] text-slate-400">
+                Sign-in is verified by the backend. No demo credentials are
+                available on this page.
+              </p>
             </div>
           </div>
         </section>

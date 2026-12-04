@@ -29,7 +29,11 @@ export function useAuth(portal: "admin" | "super-admin" = "admin") {
           current
             ? {
                 ...current,
-                user: { ...current.user, role: me.role },
+                user: {
+                  ...current.user,
+                  role: me.role,
+                  permissions: me.permissions ?? [],
+                },
               }
             : null,
         );
@@ -54,9 +58,21 @@ export function useAuth(portal: "admin" | "super-admin" = "admin") {
     router.push(portal === "super-admin" ? "/super-admin/login" : "/admin/login");
   }, [portal, router]);
 
+  const permissions = session?.user?.permissions ?? [];
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (!session?.user) return false;
+      if (session.user.role === "super_admin") return true;
+      return permissions.includes(permission);
+    },
+    [permissions, session],
+  );
+
   return {
     session,
     user: session?.user ?? null,
+    permissions,
+    hasPermission,
     isAuthenticated: Boolean(session?.token),
     isVerifying,
     signOut,

@@ -17,7 +17,16 @@ export const updateWebsiteContent = async (id: string, body: Partial<Omit<ApiWeb
 export const updateWebsiteContentStatus = async (id: string, status: ApiWebsiteContent["status"]) => (await apiRequest<{ page: ApiWebsiteContent }>(`/website-content/${id}/status`, { method: "PATCH", body: { status } })).page;
 export const deleteWebsiteContent = async (id: string) => (await apiRequest<{ page: ApiWebsiteContent }>(`/website-content/${id}`, { method: "DELETE" })).page;
 
-export const getAuditLogs = async (query: Record<string, string | undefined>) => apiRequest<{ logs: ApiAuditLog[]; total: number; page: number; totalPages: number }>("/super-admin/audit-logs", { query });
+export const getAuditLogs = async (query: Record<string, string | undefined>) =>
+  apiRequest<{
+    logs: ApiAuditLog[];
+    pagination: {
+      total: number;
+      page: number;
+      limit: number;
+      totalPages: number;
+    };
+  }>("/super-admin/audit-logs", { query });
 export const getReports = async (query: Record<string, string | undefined>) => (await apiRequest<{ reports: ApiReports }>("/reports", { query })).reports;
 export const getCandidateResumes = async (candidateId: string) => (await apiRequest<{ resumes: ApiResume[] }>(`/resumes/${candidateId}`)).resumes;
 export const getResumeDownloadUrl = async (candidateId: string, resumeId: string) => (await apiRequest<{ resume: { downloadUrl: string } }>(`/resumes/${candidateId}/${resumeId}/download`)).resume.downloadUrl;

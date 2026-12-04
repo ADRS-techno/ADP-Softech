@@ -2,6 +2,7 @@ import { HeroSection } from "@/components/public/HeroSection";
 import { CompactStats } from "@/components/public/CompactStats";
 import { AboutAndServicesSection } from "@/components/public/AboutAndServicesSection";
 import { EmployerCTA } from "@/components/public/EmployerCTA";
+import { JobHighlightsSection } from "@/components/public/JobHighlightsSection";
 
 export default function HomePage() {
   return (
@@ -15,7 +16,10 @@ export default function HomePage() {
       {/* 3. About ADP Softech & Our Services (Three Main Cards) */}
       <AboutAndServicesSection />
 
-      {/* 4. Employer Call to Action Banner */}
+      {/* 4. Current published openings */}
+      <JobHighlightsSection />
+
+      {/* 5. Employer Call to Action Banner */}
       <EmployerCTA />
     </div>
   );

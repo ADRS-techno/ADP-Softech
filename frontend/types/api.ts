@@ -7,6 +7,8 @@ export type ApiUser = {
   name: string;
   email: string;
   role: BackendUserRole;
+  roleId?: string | { _id: string; name: string; permissions?: string[] } | null;
+  permissions?: string[];
   status: BackendUserStatus;
   lastLogin?: string;
   createdAt?: string;
@@ -206,7 +208,21 @@ export type DashboardFilters = {
 };
 
 export type ApiRole = { _id: string; name: string; description: string; permissions: string[]; isSystemRole: boolean; createdAt: string; updatedAt: string };
-export type ApiSystemSettings = { _id?: string; companyName: string; companyEmail: string; companyPhone?: string; timezone: string; dateFormat: string; applicationName: string; maintenanceMode: boolean };
+export type ApiSystemSettings = {
+  _id?: string;
+  companyName: string;
+  companyEmail: string;
+  companyPhone?: string;
+  timezone: string;
+  dateFormat: string;
+  applicationName: string;
+  maintenanceMode: boolean;
+  notificationSettings: {
+    candidateAcknowledgementEnabled: boolean;
+    internalNotificationEnabled: boolean;
+    internalRecipients: string[];
+  };
+};
 export type ApiWebsiteContent = { _id: string; pageName: string; slug: string; title: string; content: string; metaTitle?: string; metaDescription?: string; status: "draft" | "published" | "archived"; createdAt: string; updatedAt: string };
 export type ApiAuditLog = { _id: string; userName?: string; userEmail?: string; action: string; module: string; description: string; entityId?: string; ipAddress?: string; userAgent?: string; metadata?: Record<string, unknown>; createdAt: string };
 export type ApiResume = { _id?: string; id?: string; candidate: string; originalFileName: string; mimeType: string; fileSize: number; version: number; uploadedAt: string; createdAt?: string };

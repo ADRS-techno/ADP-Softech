@@ -9,21 +9,6 @@ import Role, { type Permission } from "../models/Role";
 const isUserRole = (role: unknown): role is UserRole =>
   role === "super_admin" || role === "recruiter";
 
-const DEFAULT_RECRUITER_PERMISSIONS: Permission[] = [
-  "jobs.view",
-  "jobs.create",
-  "jobs.edit",
-  "jobs.delete",
-  "candidates.view",
-  "candidates.create",
-  "candidates.edit",
-  "applications.view",
-  "applications.edit",
-  "applications.change_status",
-  "reports.view",
-  "reports.export",
-];
-
 // Custom request type
 export interface AuthRequest extends Request {
   user?: {
@@ -113,9 +98,7 @@ export const authMiddleware = async (
     permissions:
       user.role === "super_admin"
         ? []
-        : user.roleId
-          ? assignedRole?.permissions ?? []
-          : DEFAULT_RECRUITER_PERMISSIONS,
+        : assignedRole?.permissions ?? [],
   };
 
   // 5. Allow request to continue

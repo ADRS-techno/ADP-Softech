@@ -114,3 +114,9 @@ npm run dev
 npm run typecheck
 npm run test
 ```
+
+## Swagger API documentation
+
+With the backend running, open `http://localhost:5000/api-docs/` for the
+interactive Swagger UI. The machine-readable OpenAPI 3 document is available at
+`http://localhost:5000/api-docs.json`.

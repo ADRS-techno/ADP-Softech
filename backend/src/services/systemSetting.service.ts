@@ -13,6 +13,11 @@ const defaultSettings = {
   dateFormat: "DD-MM-YYYY",
   applicationName: "ADP Softech ATS",
   maintenanceMode: false,
+  notificationSettings: {
+    candidateAcknowledgementEnabled: false,
+    internalNotificationEnabled: false,
+    internalRecipients: [],
+  },
   atsConfiguration: DEFAULT_ATS_CONFIGURATION,
 };
 
@@ -72,6 +77,7 @@ export const updateSystemSettings = async (
       | "dateFormat"
       | "applicationName"
       | "maintenanceMode"
+      | "notificationSettings"
       | "atsConfiguration"
     >
   >

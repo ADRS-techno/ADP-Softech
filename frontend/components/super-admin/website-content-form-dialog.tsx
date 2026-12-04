@@ -47,7 +47,7 @@ export function WebsiteContentFormDialog({
 
   return (
     <FormDialog
-      description="Manage public page copy, SEO metadata, and publishing status in the local demo list."
+      description="Manage public page copy, SEO metadata, and publishing status using the website content service."
       maxWidthClassName="max-w-2xl"
       onClose={onClose}
       title={record ? "Edit website content & SEO" : "Add website content"}
@@ -135,7 +135,7 @@ export function WebsiteContentFormDialog({
             }
             aria-invalid={Boolean(errors.content)}
             className={`${fieldClassName} min-h-32 resize-y`}
-            placeholder="Enter sample website copy..."
+            placeholder="Enter the website content to publish..."
             rows={4}
           />
           <FieldError

@@ -17,6 +17,7 @@ type MeResponse = {
   user: {
     userId: string;
     role: ApiUser["role"];
+    permissions?: string[];
   };
 };
 

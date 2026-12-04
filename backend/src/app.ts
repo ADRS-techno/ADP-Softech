@@ -1,7 +1,9 @@
 import express, { Application } from "express";
 import cors from "cors";
 import helmet from "helmet";
+import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env";
+import { openApiDocument } from "./docs/openapi";
 import authRoutes from "./routes/auth.routes";
 import clientRoutes from "./routes/client.routes";
 import userRoutes from "./routes/user.routes";
@@ -21,13 +23,23 @@ import auditLogRoutes from "./routes/auditLog.routes";
 import atsRoutes from "./routes/ats.routes";
 import atsReportsRoutes from "./routes/atsReports.routes";
 import employerInquiryRoutes from "./routes/employerInquiry.routes";
+import contactInquiryRoutes from "./routes/contactInquiry.routes";
 
 const app: Application = express();
 
 app.set("trust proxy", 1);
 
 // Security
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+      imgSrc: ["'self'", "data:", "https:"],
+    },
+  },
+}));
 
 // CORS
 app.use(cors({
@@ -59,6 +71,11 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+app.get("/api-docs.json", (_req, res) => {
+  res.status(200).json(openApiDocument);
+});
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+
 // Auth routes
 app.use("/api/auth", authRoutes);
 
@@ -77,6 +94,7 @@ app.use("/api/candidates", candidateRoutes);
 // application routes
 app.use("/api/applications", applicationRoutes);
 app.use("/api/employer-inquiries", employerInquiryRoutes);
+app.use("/api/contact-inquiries", contactInquiryRoutes);
 
 //applicaton notes
 app.use("/api/application-notes", applicationNoteRoutes);

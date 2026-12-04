@@ -393,8 +393,9 @@ function PaginationFooter({
 }
 
 export function RecruitmentReportsDashboard() {
-  const { isAuthenticated, isVerifying, user } = useAuth("admin");
+  const { isAuthenticated, isVerifying, user, hasPermission } = useAuth("admin");
   const isSuperAdmin = user?.role === "super_admin";
+  const canExportReports = hasPermission("reports.export");
   const isReady = isAuthenticated && !isVerifying;
   const [draftFilters, setDraftFilters] = useState<ReportFilters>(emptyFilters);
   const [appliedFilters, setAppliedFilters] =
@@ -2425,10 +2426,11 @@ export function RecruitmentReportsDashboard() {
             </div>
           </section>
 
-          <section
-            aria-labelledby="report-export-heading"
-            className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
-          >
+          {canExportReports && (
+            <section
+              aria-labelledby="report-export-heading"
+              className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+            >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-blue-700">
@@ -2553,6 +2555,7 @@ export function RecruitmentReportsDashboard() {
               </p>
             )}
           </section>
+          )}
         </>
       )}
     </main>

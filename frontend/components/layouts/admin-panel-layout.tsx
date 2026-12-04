@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useMemo, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/ui/sidebar";
 import type { NavigationLink } from "@/components/ui/navigation-link";
 import { TopNavbar } from "@/components/ui/top-navbar";
+import { useAuth } from "@/hooks/use-auth";
 
 type AdminPanelLayoutProps = {
   children: ReactNode;
@@ -33,6 +34,20 @@ function AdminPanelContent({
 }: AdminPanelLayoutProps) {
   const pathname = usePathname();
   const isLoginRoute = pathname === "/admin/login" || pathname === "/super-admin/login";
+  const portal = panelName === "Super Admin" ? "super-admin" : "admin";
+  const { hasPermission, isVerifying, user } = useAuth(portal);
+
+  const visibleNavigation = useMemo(() => {
+    if (portal === "super-admin" || !user || user.role === "super_admin") {
+      return navigation;
+    }
+    if (isVerifying) {
+      return navigation.filter((item) => !item.requiredPermission);
+    }
+    return navigation.filter(
+      (item) => !item.requiredPermission || hasPermission(item.requiredPermission),
+    );
+  }, [hasPermission, isVerifying, navigation, portal, user]);
 
   if (isLoginRoute) {
     return <div className="admin-theme min-h-screen bg-white">{children}</div>;
@@ -42,7 +57,7 @@ function AdminPanelContent({
     <div className="admin-theme min-h-screen bg-white lg:flex">
       <Sidebar
         brandHref={panelName === "Super Admin" ? "/super-admin/dashboard" : "/admin/dashboard"}
-        links={navigation}
+        links={visibleNavigation}
         panelName={panelName}
       />
       {/* Main content — full width on mobile, fills remaining width on lg+ */}

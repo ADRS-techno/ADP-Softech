@@ -15,6 +15,8 @@ import type { ApplicationAccessContext } from "../services/applicationAccess.ser
 import { requestApplicationVerification } from "../services/applicationVerification.service";
 import { validateResumeFileContent } from "../middleware/resumeUpload.middleware";
 import { isValidJobIdentifier } from "../utils/jobIdentifier";
+import Candidate from "../models/Candidate";
+import { notifyApplicationSubmission } from "../services/notification.service";
 
 const forwardApplicationError = (
   error: unknown,
@@ -159,6 +161,30 @@ export const createApplicationController = async (
       entityId: application.application._id.toString(),
     });
 
+    let notificationStatus: Awaited<ReturnType<typeof notifyApplicationSubmission>> = {
+      candidateAcknowledgement: "failed",
+      internalNotification: "failed",
+    };
+    try {
+      const candidate = await Candidate.findById(application.application.candidate)
+        .select("fullName email")
+        .lean();
+      if (!candidate) {
+        throw new Error("Candidate record not found for notification");
+      }
+      notificationStatus = await notifyApplicationSubmission({
+        candidateName: candidate.fullName,
+        candidateEmail: candidate.email,
+        applicationId: application.application.applicationId,
+        jobId: application.jobId,
+        jobTitle: application.jobTitle,
+      });
+    } catch (error: unknown) {
+      console.error("Application notification processing failed", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
+
     res.status(application.resubmitted ? 200 : 201).json({
       success: true,
       message: application.resubmitted
@@ -173,6 +199,7 @@ export const createApplicationController = async (
         resumeVersion: application.application.resumeVersion,
       },
       resubmitted: application.resubmitted,
+      notificationStatus,
     });
   } catch (error: unknown) {
     forwardApplicationError(
@@ -193,6 +220,13 @@ export const requestApplicationVerificationController = async (
   res: Response,
   next: NextFunction
 ): Promise<void> => {
+  const genericResponse = () => {
+    res.status(202).json({
+      success: true,
+      message:
+        "Request received. If eligible, a verification code may be sent to the candidate's email. This response does not confirm eligibility.",
+    });
+  };
   const body = req.body ?? {};
   const { candidateId, jobId } = body;
 
@@ -217,15 +251,22 @@ export const requestApplicationVerificationController = async (
 
   try {
     await requestApplicationVerification(candidateId, jobId);
-
-    res.status(202).json({
-      success: true,
-      message:
-        "Request received. If eligible, a verification code may be sent to the candidate's email. This response does not confirm eligibility.",
-    });
   } catch (error: unknown) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "statusCode" in error &&
+      error.statusCode === 503
+    ) {
+      genericResponse();
+      return;
+    }
+
     next(error);
+    return;
   }
+
+  genericResponse();
 };
 
 export const getAllApplicationsController = async (

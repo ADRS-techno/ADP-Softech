@@ -97,7 +97,15 @@ export const requestApplicationVerification = async (
     return;
   }
 
-  const transporter = createSmtpTransporter();
+  let transporter: Transporter;
+  try {
+    transporter = createSmtpTransporter();
+  } catch (error: unknown) {
+    console.error("Application verification email is unavailable", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    throw error;
+  }
   const now = new Date();
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
   const expiresAt = new Date(now.getTime() + APPLICATION_VERIFICATION_TTL_MS);

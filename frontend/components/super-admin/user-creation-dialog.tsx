@@ -1,14 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { z } from "zod";
 import { FieldError } from "@/components/ui/field-error";
 import { FormDialog } from "@/components/ui/form-dialog";
+import type { ApiRole } from "@/types/api";
 
-const createSchema = z.object({
+const recruiterSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters.").max(100),
   email: z.string().trim().email("Enter a valid email address."),
+  roleId: z.string().min(1, "Select a permission role."),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters.")
@@ -20,20 +22,28 @@ const createSchema = z.object({
 const editSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters.").max(100),
   email: z.string().trim().email("Enter a valid email address."),
+  roleId: z.string().min(1, "Select a permission role."),
   password: z.string().optional(),
 });
 
-type FormValues = z.infer<typeof editSchema>;
+type FormValues = {
+  name: string;
+  email: string;
+  roleId: string;
+  password?: string;
+};
 
 const fieldClassName =
   "mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100";
 
 export function UserCreationDialog({
   user,
+  roles,
   onClose,
   onSave,
 }: {
-  user?: { id: string; name: string; email: string };
+  user?: { id: string; name: string; email: string; roleId: string };
+  roles: ApiRole[];
   onClose: () => void;
   onSave: (values: FormValues) => Promise<void> | void;
 }) {
@@ -43,11 +53,14 @@ export function UserCreationDialog({
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    resolver: zodResolver(isEdit ? editSchema : createSchema),
+    resolver: zodResolver(
+      isEdit ? editSchema : recruiterSchema,
+    ) as Resolver<FormValues>,
     mode: "onBlur",
     defaultValues: {
       name: user?.name ?? "",
       email: user?.email ?? "",
+      roleId: user?.roleId ?? "",
       password: "",
     },
   });
@@ -56,8 +69,8 @@ export function UserCreationDialog({
     <FormDialog
       description={
         isEdit
-          ? "Update recruiter name or work email via /api/users/recruiters."
-          : "Create a recruiter account via /api/auth/create-recruiter."
+          ? "Update recruiter details and assigned permission role."
+          : "Create a recruiter account with an assigned permission role."
       }
       onClose={onClose}
       title={isEdit ? `Edit ${user?.name}` : "Create recruiter"}
@@ -78,6 +91,24 @@ export function UserCreationDialog({
             placeholder="e.g. Aisha Patel"
           />
           <FieldError id="user-name-error" message={errors.name?.message} />
+        </label>
+
+        <label className="block text-sm font-medium text-slate-700">
+          Permission role
+          <select
+            {...register("roleId")}
+            aria-describedby={errors.roleId ? "user-role-error" : undefined}
+            aria-invalid={Boolean(errors.roleId)}
+            className={fieldClassName}
+          >
+            <option value="">Select a permission role</option>
+            {roles.map((role) => (
+              <option key={role._id} value={role._id}>
+                {role.name}
+              </option>
+            ))}
+          </select>
+          <FieldError id="user-role-error" message={errors.roleId?.message} />
         </label>
 
         <label className="block text-sm font-medium text-slate-700">
