@@ -1,4 +1,6 @@
 export { AtsScoreGauge } from "@/components/ui/ats-score-gauge";
+export { CustomSelect } from "@/components/ui/custom-select";
+export type { CustomSelectProps } from "@/components/ui/custom-select";
 export { DashboardCard } from "@/components/ui/dashboard-card";
 export { DataTable } from "@/components/ui/data-table";
 export type { DataTableColumn } from "@/components/ui/data-table";

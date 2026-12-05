@@ -2,16 +2,25 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { CustomSelect } from "@/components/ui/custom-select";
 import { EmptyState } from "@/components/ui/empty-state";
-import { SearchBar } from "@/components/ui/search-bar";
 import type { PublicJob } from "@/constants/public-content";
 
 type CareerOpenRolesProps = {
   jobs: readonly PublicJob[];
 };
 
-const selectClasses =
-  "mt-2 w-full rounded-xl border border-[#DCE8ED] bg-white px-3 py-2 text-xs sm:text-sm text-[#152B38] outline-none transition focus:border-[oklch(39.8%_0.07_227.392)] focus:ring-2 focus:ring-[#DCEFF5]";
+const filterLabelClasses =
+  "block text-[11px] font-bold uppercase tracking-wider text-[#17647B]";
+
+const baseControlClasses =
+  "w-full rounded-xl border text-xs sm:text-sm outline-none transition-all duration-150 focus:border-[oklch(39.8%_0.07_227.392)] focus:bg-white focus:ring-3 focus:ring-[#DCEFF5]";
+
+function getControlStateClasses(isActive: boolean): string {
+  return isActive
+    ? "border-[oklch(39.8%_0.07_227.392)]/60 bg-[#F1F8FB] font-semibold text-[#07394B] hover:border-[oklch(39.8%_0.07_227.392)]"
+    : "border-[#DCE8ED] bg-[#F8FCFD] text-[#152B38] hover:border-[#9EC6D4] hover:bg-white";
+}
 
 export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
   const [query, setQuery] = useState("");
@@ -68,12 +77,15 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
     });
   }, [employmentType, experience, jobs, location, query, workMode]);
 
-  const hasActiveFilters =
-    query.trim().length > 0 ||
-    location !== "" ||
-    employmentType !== "" ||
-    workMode !== "" ||
-    experience !== "";
+  const activeFilterCount = [
+    query.trim().length > 0,
+    location !== "",
+    employmentType !== "",
+    workMode !== "",
+    experience !== "",
+  ].filter(Boolean).length;
+
+  const hasActiveFilters = activeFilterCount > 0;
 
   function clearFilters() {
     setQuery("");
@@ -84,22 +96,46 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
   }
 
   return (
-    <div className="mt-8 grid gap-8 lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <div className="mt-8 grid gap-8 lg:grid-cols-[18rem_minmax(0,1fr)]">
       {/* Filter Sidebar */}
       <aside
         aria-labelledby="career-filter-heading"
-        className="h-fit rounded-3xl border border-[#DCE8ED] bg-white p-5 sm:p-6 shadow-sm"
+        className="h-fit rounded-3xl border border-[#DCE8ED] bg-white p-5 sm:p-6 shadow-sm lg:sticky lg:top-24"
+        style={{
+          boxShadow: "0 4px 18px -4px rgba(7, 57, 75, 0.06)",
+        }}
       >
-        <div className="flex items-center justify-between gap-3">
-          <h3
-            className="text-sm font-bold uppercase tracking-wider text-[#152B38]"
-            id="career-filter-heading"
-          >
-            Refine Search
-          </h3>
+        <div className="flex items-center justify-between gap-3 border-b border-[#E8F0F3] pb-4">
+          <div className="flex items-center gap-2">
+            <svg
+              className="h-4 w-4 text-[oklch(39.8%_0.07_227.392)]"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
+              />
+            </svg>
+            <h3
+              className="text-xs font-extrabold uppercase tracking-wider text-[#152B38]"
+              id="career-filter-heading"
+            >
+              Refine Search
+            </h3>
+            {hasActiveFilters && (
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#DCEFF5] px-1.5 text-[11px] font-bold text-[#07394B]">
+                {activeFilterCount}
+              </span>
+            )}
+          </div>
           {hasActiveFilters && (
             <button
-              className="text-xs font-semibold text-[oklch(39.8%_0.07_227.392)] hover:underline"
+              className="rounded-full px-2.5 py-1 text-xs font-semibold text-[oklch(39.8%_0.07_227.392)] transition hover:bg-[#F1F8FB] hover:text-[#07394B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[oklch(39.8%_0.07_227.392)]"
               onClick={clearFilters}
               type="button"
             >
@@ -109,66 +145,98 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
         </div>
 
         <div className="mt-5 space-y-4">
-          <SearchBar
-            label="Search roles or skills"
-            onChange={setQuery}
-            placeholder="e.g. React, DevOps, BPO"
-            value={query}
+          {/* Search Input */}
+          <div>
+            <label className={filterLabelClasses} htmlFor="career-search-input">
+              Search roles or skills
+            </label>
+            <div className="relative mt-1.5">
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-y-0 left-3.5 flex items-center transition-colors ${
+                  query.trim().length > 0 ? "text-[#07394B]" : "text-[#607D8B]"
+                }`}
+              >
+                <svg
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"
+                  />
+                </svg>
+              </span>
+              <input
+                autoComplete="off"
+                className={`${baseControlClasses} ${getControlStateClasses(query.trim().length > 0)} py-2.5 pl-10 ${query.length > 0 ? "pr-9" : "pr-3.5"} placeholder:text-[#607D8B]/75`}
+                id="career-search-input"
+                name="search"
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                placeholder="e.g. React, DevOps, BPO"
+                type="text"
+                value={query}
+              />
+              {query.length > 0 && (
+                <button
+                  aria-label="Clear search query"
+                  className="absolute inset-y-0 right-2.5 flex items-center rounded-full px-1 text-[#607D8B] transition hover:text-[#07394B] focus-visible:outline-2 focus-visible:outline-[oklch(39.8%_0.07_227.392)]"
+                  onClick={() => setQuery("")}
+                  type="button"
+                >
+                  <svg
+                    className="h-3.5 w-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <CustomSelect
+            id="career-location-filter"
+            label="Location"
+            onChange={setLocation}
+            options={locations}
+            placeholder="All Locations"
+            value={location}
           />
 
-          <label
-            className="block text-xs font-bold uppercase tracking-wider text-[#152B38]"
-            htmlFor="career-location-filter"
-          >
-            Location
-            <select
-              className={selectClasses}
-              id="career-location-filter"
-              onChange={(event) => setLocation(event.currentTarget.value)}
-              value={location}
-            >
-              <option value="">All Locations</option>
-              {locations.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CustomSelect
+            id="career-employment-filter"
+            label="Employment Type"
+            onChange={setEmploymentType}
+            options={employmentTypes}
+            placeholder="All Types"
+            value={employmentType}
+          />
 
-          <label
-            className="block text-xs font-bold uppercase tracking-wider text-[#152B38]"
-            htmlFor="career-employment-filter"
-          >
-            Employment Type
-            <select
-              className={selectClasses}
-              id="career-employment-filter"
-              onChange={(event) => setEmploymentType(event.currentTarget.value)}
-              value={employmentType}
-            >
-              <option value="">All Types</option>
-              {employmentTypes.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm font-medium text-slate-700" htmlFor="career-work-mode-filter">
-            Work mode
-            <select className={selectClasses} id="career-work-mode-filter" onChange={(event) => setWorkMode(event.currentTarget.value)} value={workMode}>
-              <option value="">All work modes</option>
-              {workModes.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-          <label className="block text-sm font-medium text-slate-700" htmlFor="career-experience-filter">
-            Experience
-            <select className={selectClasses} id="career-experience-filter" onChange={(event) => setExperience(event.currentTarget.value)} value={experience}>
-              <option value="">All experience ranges</option>
-              {experienceRanges.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
+          <CustomSelect
+            id="career-work-mode-filter"
+            label="Work Mode"
+            onChange={setWorkMode}
+            options={workModes}
+            placeholder="All work modes"
+            value={workMode}
+          />
+
+          <CustomSelect
+            id="career-experience-filter"
+            label="Experience"
+            onChange={setExperience}
+            options={experienceRanges}
+            placeholder="All experience ranges"
+            value={experience}
+          />
         </div>
       </aside>
 
@@ -200,9 +268,11 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
                       <span className="rounded-full bg-[oklch(39.8%_0.07_227.392)] px-2.5 py-0.5 text-[11px] font-bold text-white">
                         {job.id}
                       </span>
-                      <span className="rounded-full bg-[#DCEFF5] px-3 py-0.5 text-xs font-semibold text-[#07394B]">
-                        {job.department}
-                      </span>
+                      {job.department && (
+                        <span className="rounded-full bg-[#DCEFF5] px-3 py-0.5 text-xs font-semibold text-[#07394B]">
+                          {job.department}
+                        </span>
+                      )}
                       <span className="rounded-full bg-[#F1F8FB] px-2.5 py-0.5 text-xs text-[#4F6A78] border border-[#DCE8ED]">
                         {job.employmentType} • {job.workMode}
                       </span>
