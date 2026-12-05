@@ -48,11 +48,8 @@ export const updateRecruiter = async (
 
   const name = data.name?.trim();
   const email = data.email?.trim().toLowerCase();
-  let roleId: mongoose.Types.ObjectId | null | undefined;
-
-  if (data.roleId === null) {
-    roleId = null;
-  } else if (data.roleId !== undefined) {
+  let roleId: mongoose.Types.ObjectId | undefined;
+  if (data.roleId !== undefined) {
     if (!mongoose.Types.ObjectId.isValid(data.roleId)) {
       throw new Error("Invalid recruiter role ID");
     }
@@ -103,7 +100,7 @@ export const updateRecruiter = async (
   if (email !== undefined) {
     recruiter.email = email;
   }
-  if (roleId !== undefined) recruiter.roleId = roleId ?? undefined;
+  if (roleId !== undefined) recruiter.roleId = roleId;
 
   try {
     await recruiter.save();

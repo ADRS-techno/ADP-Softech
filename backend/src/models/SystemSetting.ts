@@ -14,8 +14,25 @@ export interface ISystemSetting extends Document {
   dateFormat: string;
   applicationName: string;
   maintenanceMode: boolean;
+  notificationSettings: {
+    candidateAcknowledgementEnabled: boolean;
+    internalNotificationEnabled: boolean;
+    internalRecipients: string[];
+  };
   atsConfiguration: ATSConfiguration;
 }
+
+const notificationSettingsSchema = new Schema(
+  {
+    candidateAcknowledgementEnabled: { type: Boolean, default: false },
+    internalNotificationEnabled: { type: Boolean, default: false },
+    internalRecipients: {
+      type: [{ type: String, trim: true, lowercase: true }],
+      default: [],
+    },
+  },
+  { _id: false },
+);
 
 const atsConfigurationSchema = new Schema(
   {
@@ -129,6 +146,11 @@ const systemSettingSchema = new Schema<ISystemSetting>(
     maintenanceMode: {
       type: Boolean,
       default: false,
+    },
+
+    notificationSettings: {
+      type: notificationSettingsSchema,
+      default: () => ({}),
     },
 
     atsConfiguration: {

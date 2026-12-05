@@ -9,6 +9,8 @@ type ResumeDetailPageProps = {
   }>;
 };
 
+export const instant = false;
+
 export default async function ResumeDetailPage({
   params,
   searchParams,

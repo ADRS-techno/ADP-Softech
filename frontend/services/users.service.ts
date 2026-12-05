@@ -22,6 +22,7 @@ export async function createRecruiter(payload: {
   name: string;
   email: string;
   password: string;
+  roleId: string;
 }): Promise<ApiUser> {
   const response = await apiRequest<RecruiterResponse>("/auth/create-recruiter", {
     method: "POST",
@@ -32,7 +33,7 @@ export async function createRecruiter(payload: {
 
 export async function updateRecruiter(
   id: string,
-  payload: { name?: string; email?: string },
+  payload: { name?: string; email?: string; roleId?: string },
 ): Promise<ApiUser> {
   const response = await apiRequest<RecruiterResponse>(`/users/recruiters/${id}`, {
     method: "PATCH",

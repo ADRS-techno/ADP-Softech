@@ -2,7 +2,7 @@ export type PublicJob = {
   id: string;
   jobId: string;
   title: string;
-  department: string;
+  department?: string;
   location: string;
   employmentType: string;
   workMode: string;

@@ -16,17 +16,12 @@ const selectClasses =
 export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("");
-  const [department, setDepartment] = useState("");
   const [employmentType, setEmploymentType] = useState("");
   const [workMode, setWorkMode] = useState("");
   const [experience, setExperience] = useState("");
 
   const locations = useMemo(
     () => [...new Set(jobs.map((job) => job.location))].sort(),
-    [jobs],
-  );
-  const departments = useMemo(
-    () => [...new Set(jobs.map((job) => job.department))].sort(),
     [jobs],
   );
   const employmentTypes = useMemo(
@@ -48,9 +43,13 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
     return jobs.filter((job) => {
       const matchesSearch =
         searchTerm.length === 0 ||
-        [job.title, job.department, job.location, job.summary, ...job.skills].some((value) =>
-          value.toLowerCase().includes(searchTerm),
-        );
+        [
+          job.title,
+          job.department ?? "",
+          job.location,
+          job.summary,
+          ...job.skills,
+        ].some((value) => value.toLowerCase().includes(searchTerm));
 
       const matchesEmploymentType =
         !employmentType ||
@@ -62,18 +61,16 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
       return (
         matchesSearch &&
         (!location || job.location === location) &&
-        (!department || job.department === department) &&
         matchesEmploymentType &&
         (!workMode || job.workMode === workMode) &&
         (!experience || job.experience === experience)
       );
     });
-  }, [department, employmentType, experience, jobs, location, query, workMode]);
+  }, [employmentType, experience, jobs, location, query, workMode]);
 
   const hasActiveFilters =
     query.trim().length > 0 ||
     location !== "" ||
-    department !== "" ||
     employmentType !== "" ||
     workMode !== "" ||
     experience !== "";
@@ -81,7 +78,6 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
   function clearFilters() {
     setQuery("");
     setLocation("");
-    setDepartment("");
     setEmploymentType("");
     setWorkMode("");
     setExperience("");
@@ -133,26 +129,6 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
             >
               <option value="">All Locations</option>
               {locations.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label
-            className="block text-xs font-bold uppercase tracking-wider text-[#152B38]"
-            htmlFor="career-department-filter"
-          >
-            Department
-            <select
-              className={selectClasses}
-              id="career-department-filter"
-              onChange={(event) => setDepartment(event.currentTarget.value)}
-              value={department}
-            >
-              <option value="">All Departments</option>
-              {departments.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -289,7 +265,7 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
                   Clear filters
                 </button>
               }
-              description="Try another keyword or reset location and department filters."
+              description="Try another keyword or reset the selected filters."
               title="No matching opportunities"
             />
           </div>

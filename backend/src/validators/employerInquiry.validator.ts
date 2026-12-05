@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+export const inquiryIdParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid inquiry ID"),
+});
+
+export const employerInquiryStatusSchema = z.object({
+  status: z.enum(["new", "in_review", "converted_to_jd"]),
+});
+
 export const employerInquirySchema = z
   .object({
     companyName: z.string().trim().min(2).max(150),

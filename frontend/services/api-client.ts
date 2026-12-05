@@ -6,14 +6,6 @@ const API_BASE_URL =
 
 const SESSION_STORAGE_KEY = "adp_softech_auth_session";
 
-export function isAdminPreviewEnabled(): boolean {
-  if (process.env.NEXT_PUBLIC_ADMIN_PREVIEW === "true") {
-    return true;
-  }
-
-  return process.env.NODE_ENV === "development";
-}
-
 export class ApiClientError extends Error {
   status: number;
 
@@ -84,6 +76,37 @@ export async function apiRequest<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      (typeof payload?.message === "string" && payload.message) ||
+      `Request failed with status ${response.status}`;
+    throw new ApiClientError(response.status, message);
+  }
+
+  return payload as T;
+}
+
+export async function apiUpload<T>(
+  path: string,
+  formData: FormData,
+  token?: string | null,
+): Promise<T> {
+  const sessionToken = token === undefined ? getStoredSession()?.token : token;
+  const url = new URL(
+    `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`,
+  );
+  const headers: Record<string, string> = {};
+  if (sessionToken) {
+    headers.Authorization = `Bearer ${sessionToken}`;
+  }
+
+  const response = await fetch(url.toString(), {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: formData,
+  });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message =

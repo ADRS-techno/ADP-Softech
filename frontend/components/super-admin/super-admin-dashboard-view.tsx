@@ -11,10 +11,6 @@ import {
 import { FormDialog } from "@/components/ui/form-dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import {
-  employerInquiries,
-  recentPlatformActivity,
-} from "@/constants/super-admin-content";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -23,34 +19,32 @@ import {
   updateClientStatus,
 } from "@/services/clients.service";
 import { getDashboard } from "@/services/dashboard.service";
+import { getAdminInquiries, type EmployerInquiryRecord } from "@/services/inquiries.service";
+import { getAuditLogs } from "@/services/admin-management.service";
 import { getRecruiters } from "@/services/users.service";
-import type { ApiClient, ApiDashboardData, ApiUser } from "@/types/api";
+import type { ApiAuditLog, ApiClient, ApiDashboardData, ApiUser } from "@/types/api";
 
-type ActivityRow = (typeof recentPlatformActivity)[number];
-type InquiryRow = (typeof employerInquiries)[number];
+type ActivityRow = ApiAuditLog;
+type InquiryRow = EmployerInquiryRecord;
 
 type SuperAdminBundle = {
   dashboard: ApiDashboardData;
   recruiters: ApiUser[];
   clients: ApiClient[];
+  auditLogs: ApiAuditLog[];
+  inquiries: EmployerInquiryRecord[];
 };
 
 const activityColumns: DataTableColumn<ActivityRow>[] = [
-  { key: "actor", header: "User", render: (a) => <span className="font-medium text-slate-900">{a.actor}</span> },
+  { key: "actor", header: "User", render: (a) => <span className="font-medium text-slate-900">{a.userName || a.userEmail || "System"}</span> },
   { key: "action", header: "Activity", render: (a) => a.action },
-  { key: "target", header: "Item", render: (a) => a.target },
-  { key: "time", header: "Time", render: (a) => <span className="whitespace-nowrap">{a.time}</span> },
-  {
-    key: "status",
-    header: "Result",
-    render: (a) => (
-      <StatusBadge label={a.status} tone={a.status === "Automated" ? "neutral" : "success"} />
-    ),
-  },
+  { key: "module", header: "Module", render: (a) => a.module },
+  { key: "description", header: "Details", render: (a) => a.description },
+  { key: "time", header: "Time", render: (a) => <span className="whitespace-nowrap">{formatDateTime(a.createdAt)}</span> },
 ];
 
 const inquiryColumns: DataTableColumn<InquiryRow>[] = [
-  { key: "id", header: "Inquiry", render: (inq) => <span className="font-mono text-xs text-blue-700">{inq.id}</span> },
+  { key: "id", header: "Inquiry", render: (inq) => <span className="font-mono text-xs text-blue-700">{inq._id}</span> },
   {
     key: "companyName",
     header: "Client & Contact",
@@ -66,23 +60,32 @@ const inquiryColumns: DataTableColumn<InquiryRow>[] = [
     header: "Requirement",
     render: (inq) => (
       <div>
-        <span className="font-medium text-slate-800">{inq.roleNeeded}</span>
+        <span className="font-medium text-slate-800">{inq.jobTitle}</span>
         <p className="text-[11px] text-slate-500">{inq.positions} positions · {inq.engagementType} · {inq.workMode}</p>
       </div>
     ),
   },
-  { key: "receivedDate", header: "Received", render: (inq) => <span className="whitespace-nowrap">{inq.receivedDate}</span> },
+  { key: "receivedDate", header: "Received", render: (inq) => <span className="whitespace-nowrap">{formatDateTime(inq.createdAt)}</span> },
   {
     key: "status",
     header: "Status",
     render: (inq) => (
       <StatusBadge
-        label={inq.status}
-        tone={inq.status === "Converted to JD" ? "success" : inq.status === "New" ? "info" : "warning"}
+        label={formatInquiryStatus(inq.status)}
+        tone={inq.status === "converted_to_jd" ? "success" : inq.status === "new" ? "info" : "warning"}
       />
     ),
   },
 ];
+
+function formatDateTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function formatInquiryStatus(status: EmployerInquiryRecord["status"]) {
+  return status.split("_").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
+}
 
 export function SuperAdminDashboardView() {
   const { toast } = useToast();
@@ -95,12 +98,20 @@ export function SuperAdminDashboardView() {
   const [isCreatingClient, setIsCreatingClient] = useState(false);
 
   const fetcher = useCallback(async (): Promise<SuperAdminBundle> => {
-    const [dashboard, recruiters, clients] = await Promise.all([
+    const [dashboard, recruiters, clients, auditResponse, inquiries] = await Promise.all([
       getDashboard(),
       getRecruiters(),
       getClients(),
+      getAuditLogs({ page: "1", limit: "8" }),
+      getAdminInquiries(),
     ]);
-    return { dashboard, recruiters, clients };
+    return {
+      dashboard,
+      recruiters,
+      clients,
+      auditLogs: auditResponse.logs,
+      inquiries: inquiries.employer.slice(0, 8),
+    };
   }, []);
 
   const { data, setData, isLoading, error, refetch } =
@@ -113,7 +124,7 @@ export function SuperAdminDashboardView() {
   const metrics = [
     { title: "Total Recruiters", value: String(recruiters.length), description: "Recruiter accounts in /api/users" },
     { title: "Active Jobs", value: String(dashboard?.activeJDs ?? 0), description: "Open roles in /api/dashboard" },
-    { title: "Applications", value: String(dashboard?.newApplications ?? 0), description: "Applications in current scope" },
+    { title: "New Applications", value: String(dashboard?.newApplications ?? 0), description: "Applications in new application status" },
     { title: "Total Candidates", value: String(dashboard?.totalCandidates ?? 0), description: "Canonical candidate records" },
     { title: "Submitted to Client", value: String(dashboard?.submittedToClient ?? 0), description: "Client-shared submissions" },
     { title: "Client Accounts", value: String(clients.length), description: "Organizations in /api/clients" },
@@ -175,7 +186,7 @@ export function SuperAdminDashboardView() {
       render: (client) => (
         <div>
           <span className="font-semibold text-slate-900">{client.companyName}</span>
-          <p className="text-[11px] text-slate-500">{client.industry || "Technology"}</p>
+          <p className="text-[11px] text-slate-500">{client.industry || "Industry not specified"}</p>
         </div>
       ),
     },
@@ -285,14 +296,18 @@ export function SuperAdminDashboardView() {
             Recent system activity
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Audit stream preview (pending backend audit endpoint)
+            Latest audit records from the platform API.
           </p>
         </div>
         <DataTable
           caption="Recent platform activity"
           columns={activityColumns}
-          getRowKey={(activity) => activity.id}
-          rows={recentPlatformActivity}
+          emptyDescription="No audit records were returned by the backend."
+          emptyTitle="No recent activity"
+          getRowKey={(activity) => activity._id}
+          isLoading={isLoading}
+          loadingLabel="Loading audit records..."
+          rows={data?.auditLogs ?? []}
         />
       </section>
 
@@ -302,14 +317,18 @@ export function SuperAdminDashboardView() {
             Employer hiring inquiries
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Sample inquiry queue (pending backend inquiries endpoint)
+            Latest employer inquiries from the platform API.
           </p>
         </div>
         <DataTable
           caption="Employer inquiries"
           columns={inquiryColumns}
-          getRowKey={(inq) => inq.id}
-          rows={employerInquiries}
+          emptyDescription="No employer inquiries were returned by the backend."
+          emptyTitle="No employer inquiries"
+          getRowKey={(inq) => inq._id}
+          isLoading={isLoading}
+          loadingLabel="Loading employer inquiries..."
+          rows={data?.inquiries ?? []}
         />
       </section>
 

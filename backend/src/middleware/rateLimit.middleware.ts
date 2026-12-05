@@ -31,5 +31,5 @@ export const applicationSubmissionRateLimit = createRateLimiter(
 
 export const publicInquiryRateLimit = createRateLimiter(
   10,
-  "Too many employer inquiries. Please try again later."
+  "Too many public inquiries. Please try again later."
 );

@@ -71,7 +71,7 @@ export const createRecruiterSchema = z.object({
     .regex(/[A-Z]/, "Password must contain an uppercase letter")
     .regex(/[a-z]/, "Password must contain a lowercase letter")
     .regex(/[0-9]/, "Password must contain a number"),
-  roleId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+  roleId: z.string().regex(/^[a-f\d]{24}$/i),
 });
 
 export type CreateRecruiterInput = z.infer<typeof createRecruiterSchema>;
@@ -92,9 +92,7 @@ export const updateRecruiterSchema = z
       .email("Please enter a valid email")
       .toLowerCase()
       .optional(),
-    roleId: z
-      .union([z.string().regex(/^[a-f\d]{24}$/i), z.null()])
-      .optional(),
+    roleId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   })
   .refine(
     (data) =>

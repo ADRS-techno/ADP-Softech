@@ -44,12 +44,16 @@ const queryInteger = (
   return maximum === undefined ? integer : Math.min(maximum, integer);
 };
 
-const queryDate = (value: unknown): Date | undefined => {
+const queryDate = (value: unknown, endOfDay = false): Date | undefined => {
   const dateValue = queryString(value);
   if (!dateValue) return undefined;
 
   const date = new Date(dateValue);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+  if (Number.isNaN(date.getTime())) return undefined;
+  if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(dateValue)) {
+    date.setUTCHours(23, 59, 59, 999);
+  }
+  return date;
 };
 
 export const getAuditLogsController = async (
@@ -74,7 +78,7 @@ export const getAuditLogsController = async (
       action,
       user,
       startDate: queryDate(req.query.startDate),
-      endDate: queryDate(req.query.endDate),
+      endDate: queryDate(req.query.endDate, true),
     });
 
     res.status(200).json({

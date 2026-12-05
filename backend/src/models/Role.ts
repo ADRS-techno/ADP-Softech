@@ -16,6 +16,8 @@ export const AVAILABLE_PERMISSIONS = [
   "applications.view",
   "applications.edit",
   "applications.change_status",
+  "inquiries.view",
+  "inquiries.edit",
   "reports.view",
   "reports.export",
   "settings.manage",

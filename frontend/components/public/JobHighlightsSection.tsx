@@ -1,11 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { openPositions } from "@/constants/public-content";
+import { useEffect, useState } from "react";
+import { getPublishedJobs } from "@/services/public-jobs.service";
+import type { PublicJob } from "@/constants/public-content";
 
 export function JobHighlightsSection() {
-  // Display published active jobs
-  const featuredJobs = openPositions.slice(0, 3);
+  const [featuredJobs, setFeaturedJobs] = useState<PublicJob[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    getPublishedJobs()
+      .then((jobs) => {
+        if (!cancelled) setFeaturedJobs(jobs.slice(0, 3));
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Unable to load current openings.",
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <section className="py-20 lg:py-24 bg-[#F1F8FB]/70 relative border-t border-[#DCE8ED]">
@@ -45,7 +68,7 @@ export function JobHighlightsSection() {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="rounded-full bg-[#DCEFF5] px-3 py-1 text-[11px] font-bold text-[#07394B]">
-                    {job.id}
+                    {job.jobId}
                   </span>
                   <span className="text-xs font-semibold text-[#17647B]">
                     {job.employmentType} • {job.workMode}
@@ -79,14 +102,14 @@ export function JobHighlightsSection() {
 
               <div className="mt-6 pt-4 border-t border-[#DCE8ED] flex items-center justify-between gap-3">
                 <Link
-                  href={`/careers/${job.id}`}
+                  href={`/careers/${encodeURIComponent(job.jobId)}`}
                   className="text-xs font-semibold text-[#07394B] hover:text-[oklch(39.8%_0.07_227.392)] transition"
                 >
                   View Details
                 </Link>
 
                 <Link
-                  href={`/submit-resume?jobId=${job.id}`}
+                  href={`/submit-resume?jobId=${encodeURIComponent(job.jobId)}`}
                   className="inline-flex items-center justify-center rounded-full bg-[oklch(39.8%_0.07_227.392)] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-[#07394B]"
                 >
                   Apply Now
@@ -95,6 +118,16 @@ export function JobHighlightsSection() {
             </article>
           ))}
         </div>
+        {error && (
+          <p className="mt-5 text-sm text-rose-700" role="alert">
+            Current openings could not be loaded: {error}
+          </p>
+        )}
+        {!error && featuredJobs.length === 0 && (
+          <p className="mt-5 text-sm text-slate-600">
+            No published opportunities are available right now.
+          </p>
+        )}
       </div>
     </section>
   );

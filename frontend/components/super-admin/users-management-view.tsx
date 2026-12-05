@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { useAuth } from "@/hooks/use-auth";
+import { getRoles } from "@/services/admin-management.service";
 import {
   createRecruiter,
   getRecruiters,
@@ -20,12 +21,13 @@ import {
   updateRecruiter,
   updateRecruiterStatus,
 } from "@/services/users.service";
-import type { ApiUser } from "@/types/api";
+import type { ApiRole, ApiUser } from "@/types/api";
 
 type UserRow = {
   id: string;
   name: string;
   email: string;
+  roleId: string;
   role: string;
   status: "active" | "inactive";
   lastActive: string;
@@ -33,8 +35,19 @@ type UserRow = {
 
 const pageSize = 5;
 
-function mapApiUser(user: ApiUser): UserRow {
+function mapApiUser(user: ApiUser, roles: ApiRole[] = []): UserRow {
   const id = user._id ?? user.id ?? user.email;
+  const roleId =
+    typeof user.roleId === "string"
+      ? user.roleId
+      : user.roleId?._id ?? "";
+  const populatedRoleName =
+    typeof user.roleId === "object" && user.roleId !== null
+      ? user.roleId.name
+      : undefined;
+  const matchedRoleName =
+    populatedRoleName ??
+    roles.find((item) => item._id === roleId)?.name;
   const lastActive = user.lastLogin
     ? new Date(user.lastLogin).toLocaleString("en-IN", {
         dateStyle: "medium",
@@ -45,7 +58,11 @@ function mapApiUser(user: ApiUser): UserRow {
     id,
     name: user.name,
     email: user.email,
-    role: user.role === "super_admin" ? "Super Admin" : "Recruiter",
+    roleId,
+    role:
+      user.role === "super_admin"
+        ? "Super Admin"
+        : matchedRoleName ?? "Recruiter",
     status: user.status === "inactive" ? "inactive" : "active",
     lastActive,
   };
@@ -55,19 +72,27 @@ export function UsersManagementView() {
   const { toast } = useToast();
   const { isAuthenticated } = useAuth("super-admin");
   const fetcher = useCallback(async () => {
-    const users = await getRecruiters();
-    return users.map(mapApiUser);
+    const [users, roles] = await Promise.all([getRecruiters(), getRoles()]);
+    const customRoles = roles.filter((role) => !role.isSystemRole);
+    return {
+      users: users.map((user) => mapApiUser(user, customRoles)),
+      roles: customRoles,
+    };
   }, []);
 
   const {
-    data: fetchedUsers,
-    setData: setFetchedUsers,
+    data: usersData,
+    setData: setUsersData,
     isLoading,
     error,
     refetch,
-  } = useAsyncData<UserRow[]>(fetcher, isAuthenticated);
+  } = useAsyncData<{ users: UserRow[]; roles: ApiRole[] }>(
+    fetcher,
+    isAuthenticated,
+  );
 
-  const users = useMemo(() => fetchedUsers ?? [], [fetchedUsers]);
+  const users = useMemo(() => usersData?.users ?? [], [usersData?.users]);
+  const roles = useMemo(() => usersData?.roles ?? [], [usersData?.roles]);
   const [dialogUser, setDialogUser] = useState<UserRow | null | undefined>(
     undefined,
   );
@@ -81,6 +106,7 @@ export function UsersManagementView() {
   async function handleSaveUser(values: {
     name: string;
     email: string;
+    roleId: string;
     password?: string;
   }) {
     try {
@@ -88,20 +114,36 @@ export function UsersManagementView() {
         const updated = await updateRecruiter(dialogUser.id, {
           name: values.name,
           email: values.email,
+          roleId: values.roleId,
         });
-        const mapped = mapApiUser(updated);
-        setFetchedUsers((current) =>
-          (current ?? []).map((u) => (u.id === dialogUser.id ? mapped : u)),
+        const mapped = mapApiUser(updated, roles);
+        setUsersData((current) =>
+          current
+            ? {
+                ...current,
+                users: current.users.map((u) =>
+                  u.id === dialogUser.id ? mapped : u,
+                ),
+              }
+            : current,
         );
         toast(`${mapped.name} updated.`, "success");
       } else {
         const created = await createRecruiter({
           name: values.name,
           email: values.email,
+          roleId: values.roleId,
           password: values.password ?? "",
         });
-        const mapped = mapApiUser(created);
-        setFetchedUsers((current) => [mapped, ...(current ?? [])]);
+        const mapped = mapApiUser(created, roles);
+        setUsersData((current) =>
+          current
+            ? {
+                ...current,
+                users: [mapped, ...current.users],
+              }
+            : { users: [mapped], roles },
+        );
         toast(`Recruiter ${mapped.name} created.`, "success");
       }
       setDialogUser(undefined);
@@ -118,9 +160,14 @@ export function UsersManagementView() {
     const nextStatus = user.status === "active" ? "inactive" : "active";
     try {
       const updated = await updateRecruiterStatus(user.id, nextStatus);
-      const mapped = mapApiUser(updated);
-      setFetchedUsers((current) =>
-        (current ?? []).map((u) => (u.id === user.id ? mapped : u)),
+      const mapped = mapApiUser(updated, roles);
+      setUsersData((current) =>
+        current
+          ? {
+              ...current,
+              users: current.users.map((u) => (u.id === user.id ? mapped : u)),
+            }
+          : current,
       );
       toast(`${user.name} marked ${nextStatus}.`, "info");
     } catch (err) {
@@ -336,6 +383,7 @@ export function UsersManagementView() {
           key={dialogUser?.id ?? "new-user"}
           onClose={() => setDialogUser(undefined)}
           onSave={handleSaveUser}
+          roles={roles}
           user={dialogUser ?? undefined}
         />
       )}

@@ -20,6 +20,7 @@ import {
   type RecruitmentDashboardFilterValues,
 } from "@/components/admin/recruitment-dashboard-filters";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { useAuth } from "@/hooks/use-auth";
@@ -42,17 +43,6 @@ const matchBands = [
   { name: "Good match (70–84%)", color: "var(--brand-primary-soft)", matches: (score: number) => score >= 70 && score < 85 },
   { name: "Moderate match (50–69%)", color: "oklch(82.5% 0.05 227.392)", matches: (score: number) => score >= 50 && score < 70 },
   { name: "Low match (<50%)", color: "#cbd5e1", matches: (score: number) => score < 50 },
-];
-
-const initialTasks = [
-  { id: 1, title: "Follow up on client submissions", detail: "Review candidates in Submitted to Client stage", due: "Today", done: false },
-  { id: 2, title: "Confirm scheduled interview panels", detail: "Check upcoming Interview Scheduled records", due: "Today", done: false },
-  { id: 3, title: "Review new incoming applications", detail: "Triage New Application queue by JD", due: "Tomorrow", done: false },
-];
-
-const initialNotifications = [
-  { id: 1, title: "Dashboard connected", detail: "Live metrics synced with /api/dashboard", time: "Just now", unread: true, color: "bg-blue-600" },
-  { id: 2, title: "Pipeline tracking active", detail: "Status updates and notes sync to MongoDB", time: "Active", unread: false, color: "bg-sky-500" },
 ];
 
 const chartTooltipStyle = {
@@ -123,10 +113,10 @@ type DashboardBundle = {
 };
 
 export function RecruitmentCrmDashboard() {
-  const { user, isAuthenticated } = useAuth("admin");
+  const { user, isAuthenticated, hasPermission } = useAuth("admin");
   const isSuperAdmin = user?.role === "super_admin";
-  const [tasks, setTasks] = useState(initialTasks);
-  const [notifications, setNotifications] = useState(initialNotifications);
+  const canViewApplications = hasPermission("applications.view");
+  const canViewJobs = hasPermission("jobs.view");
   const [filters, setFilters] = useState(defaultRecruitmentDashboardFilters);
 
   const fetcher = useCallback(async (): Promise<DashboardBundle> => {
@@ -139,13 +129,13 @@ export function RecruitmentCrmDashboard() {
         clientId: isSuperAdmin ? filters.clientId || undefined : undefined,
         jobId: filters.jobId || undefined,
       }),
-      getApplications(),
-      getJobs(),
+      canViewApplications ? getApplications().catch(() => []) : Promise.resolve([]),
+      canViewJobs ? getJobs().catch(() => []) : Promise.resolve([]),
       isSuperAdmin ? getRecruiters().catch(() => []) : Promise.resolve([]),
       isSuperAdmin ? getClients().catch(() => []) : Promise.resolve([]),
     ]);
     return { dashboard, applications, jobs, recruiters, clients };
-  }, [filters, isSuperAdmin]);
+  }, [canViewApplications, canViewJobs, filters, isSuperAdmin]);
 
   const { data, isLoading, error, refetch } = useAsyncData<DashboardBundle>(
     fetcher,
@@ -223,16 +213,6 @@ export function RecruitmentCrmDashboard() {
   const averageMatch = scoredApps.length
     ? Math.round(scoredApps.reduce((sum, a) => sum + (a.atsScore ?? 0), 0) / scoredApps.length)
     : 0;
-
-  const unreadCount = notifications.filter((item) => item.unread).length;
-
-  function toggleTask(id: number) {
-    setTasks((current) => current.map((task) => (task.id === id ? { ...task, done: !task.done } : task)));
-  }
-
-  function markNotificationsRead() {
-    setNotifications((current) => current.map((item) => ({ ...item, unread: false })));
-  }
 
   return (
     <main className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 sm:py-8 xl:px-8">
@@ -425,31 +405,23 @@ export function RecruitmentCrmDashboard() {
 
       <section className="mt-5 grid gap-5 lg:grid-cols-2">
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <SectionHeading title="Recruiter tasks" detail={`${tasks.filter((task) => !task.done).length} tasks remaining`} href="/admin/applications" action="Open pipeline" />
-          <ul className="mt-4 divide-y divide-slate-100">
-            {tasks.map((task) => (
-              <li className="flex items-start gap-3 py-3.5 first:pt-0 last:pb-0" key={task.id}>
-                <input aria-label={`Mark ${task.title} complete`} checked={task.done} className="mt-1 size-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600" onChange={() => toggleTask(task.id)} type="checkbox" />
-                <div className="min-w-0 flex-1"><p className={`text-sm font-medium ${task.done ? "text-slate-400 line-through" : "text-slate-800"}`}>{task.title}</p><p className="mt-1 text-xs text-slate-500">{task.detail}</p></div>
-                <span className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-semibold ${task.due === "Today" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>{task.due}</span>
-              </li>
-            ))}
-          </ul>
+          <SectionHeading title="Recruiter tasks" detail="Task feed" href="/admin/applications" action="Open pipeline" />
+          <div className="mt-4">
+            <EmptyState
+              description="Recruiter task records are not provided by the backend yet."
+              title="No tasks available"
+            />
+          </div>
         </article>
 
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-start justify-between gap-4">
-            <SectionHeading title="Notifications" detail={unreadCount ? `${unreadCount} unread updates` : "You’re all caught up"} />
-            {unreadCount > 0 && <button className="shrink-0 text-xs font-semibold text-blue-700 hover:text-blue-900" onClick={markNotificationsRead} type="button">Mark all read</button>}
+          <SectionHeading title="Notifications" detail="In-app notification feed" />
+          <div className="mt-4">
+            <EmptyState
+              description="In-app notification records are not provided by the backend yet."
+              title="No notifications available"
+            />
           </div>
-          <ul className="mt-4 divide-y divide-slate-100">
-            {notifications.map((notification) => (
-              <li className={`flex gap-3 py-3.5 first:pt-0 last:pb-0 ${notification.unread ? "" : "opacity-70"}`} key={notification.id}>
-                <span className={`mt-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white ${notification.color}`}>{notification.title.slice(0, 1)}</span>
-                <div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><p className="text-sm font-semibold text-slate-800">{notification.title}</p>{notification.unread && <i className="mt-1.5 size-2 shrink-0 rounded-full bg-blue-600" />}</div><p className="mt-1 text-xs leading-5 text-slate-500">{notification.detail}</p><p className="mt-1.5 text-[10px] text-slate-400">{notification.time}</p></div>
-              </li>
-            ))}
-          </ul>
         </article>
       </section>
     </main>

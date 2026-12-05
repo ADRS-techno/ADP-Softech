@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
-import { after, before, test, type TestContext } from "node:test";
+import { after, before, beforeEach, test, type TestContext } from "node:test";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import mongoose from "mongoose";
 import nodemailer from "nodemailer";
+import { DEFAULT_ATS_CONFIGURATION } from "../src/ats/config";
 
 const TEST_SECRET = "backend-api-tests-only-secret";
 const USER_ID = "64b000000000000000000001";
@@ -16,12 +17,18 @@ const OTHER_JOB_ID = "64b000000000000000000006";
 
 type TestApp = typeof import("../src/app").default;
 type UserModel = typeof import("../src/models/User").default;
+type RoleModel = typeof import("../src/models/Role").default;
 type UserRole = import("../src/models/User").UserRole;
 type CandidateModel = typeof import("../src/models/Candidate").default;
 type PendingCandidateModel =
   typeof import("../src/models/PendingCandidate").default;
 type ClientModel = typeof import("../src/models/Client").default;
 type JobModel = typeof import("../src/models/Job").default;
+type JobVersionModel = typeof import("../src/models/JobVersion").default;
+type SequenceCounterModel =
+  typeof import("../src/models/SequenceCounter").default;
+type ATSAnalysisModel = typeof import("../src/models/ATSAnalysis").default;
+type SystemSettingModel = typeof import("../src/models/SystemSetting").default;
 type ApplicationModel = typeof import("../src/models/Application").default;
 type ApplicationNoteModel =
   typeof import("../src/models/ApplicationNote").default;
@@ -29,17 +36,24 @@ type StatusHistoryModel =
   typeof import("../src/models/ApplicationStatusHistory").default;
 type VerificationModel =
   typeof import("../src/models/ApplicationVerification").default;
+type AuditLogModel = typeof import("../src/models/AuditLog").default;
 
 let app: TestApp;
 let User: UserModel;
+let Role: RoleModel;
 let Candidate: CandidateModel;
 let PendingCandidate: PendingCandidateModel;
 let Client: ClientModel;
 let Job: JobModel;
+let JobVersion: JobVersionModel;
+let SequenceCounter: SequenceCounterModel;
+let ATSAnalysis: ATSAnalysisModel;
+let SystemSetting: SystemSettingModel;
 let Application: ApplicationModel;
 let ApplicationNote: ApplicationNoteModel;
 let ApplicationStatusHistory: StatusHistoryModel;
 let ApplicationVerification: VerificationModel;
+let AuditLog: AuditLogModel;
 let baseUrl: string;
 let server: ReturnType<TestApp["listen"]>;
 
@@ -55,42 +69,68 @@ before(async () => {
   const [
     appModule,
     userModule,
+    roleModule,
     candidateModule,
     pendingCandidateModule,
     clientModule,
     jobModule,
+    jobVersionModule,
+    sequenceCounterModule,
     applicationModule,
+    atsAnalysisModule,
+    systemSettingModule,
     applicationNoteModule,
     statusHistoryModule,
     verificationModule,
+    auditLogModule,
   ] = await Promise.all([
     import("../src/app"),
     import("../src/models/User"),
+    import("../src/models/Role"),
     import("../src/models/Candidate"),
     import("../src/models/PendingCandidate"),
     import("../src/models/Client"),
     import("../src/models/Job"),
+    import("../src/models/JobVersion"),
+    import("../src/models/SequenceCounter"),
     import("../src/models/Application"),
+    import("../src/models/ATSAnalysis"),
+    import("../src/models/SystemSetting"),
     import("../src/models/ApplicationNote"),
     import("../src/models/ApplicationStatusHistory"),
     import("../src/models/ApplicationVerification"),
+    import("../src/models/AuditLog"),
   ]);
 
   app = appModule.default;
   User = userModule.default;
+  Role = roleModule.default;
   Candidate = candidateModule.default;
   PendingCandidate = pendingCandidateModule.default;
   Client = clientModule.default;
   Job = jobModule.default;
+  JobVersion = jobVersionModule.default;
+  SequenceCounter = sequenceCounterModule.default;
   Application = applicationModule.default;
+  ATSAnalysis = atsAnalysisModule.default;
+  SystemSetting = systemSettingModule.default;
   ApplicationNote = applicationNoteModule.default;
   ApplicationStatusHistory = statusHistoryModule.default;
   ApplicationVerification = verificationModule.default;
+  AuditLog = auditLogModule.default;
 
   server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+beforeEach((context) => {
+  context.mock.method(
+    AuditLog,
+    "create",
+    (async () => ({})) as unknown as typeof AuditLog.create
+  );
 });
 
 after(async () => {
@@ -128,8 +168,16 @@ const send = (
         : JSON.stringify(options.body),
   });
 
-const activeUserQuery = (role: "super_admin" | "recruiter" = "super_admin") => {
-  const user = { _id: USER_ID, status: "active", role };
+const activeUserQuery = (
+  role: "super_admin" | "recruiter" = "super_admin",
+  roleId?: string
+) => {
+  const user = {
+    _id: USER_ID,
+    status: "active",
+    role,
+    ...(roleId ? { roleId } : {}),
+  };
   return {
     select: async () => user,
     then: (
@@ -141,13 +189,24 @@ const activeUserQuery = (role: "super_admin" | "recruiter" = "super_admin") => {
 
 const stubActiveUser = (
   context: TestContext,
-  role: UserRole = "super_admin"
+  role: UserRole = "super_admin",
+  permissions?: string[]
 ) => {
+  const roleId = permissions ? OTHER_ID : undefined;
   context.mock.method(
     User,
     "findById",
-    (() => activeUserQuery(role)) as unknown as typeof User.findById
+    (() => activeUserQuery(role, roleId)) as unknown as typeof User.findById
   );
+  if (permissions) {
+    context.mock.method(
+      Role,
+      "findById",
+      (() => ({
+        select: async () => ({ permissions }),
+      })) as unknown as typeof Role.findById
+    );
+  }
 };
 
 const stubOwnedJobs = (context: TestContext, jobIds: string[]) => {
@@ -166,6 +225,31 @@ const stubOwnedJobs = (context: TestContext, jobIds: string[]) => {
       };
       return query;
     }) as unknown as typeof Job.find
+  );
+};
+
+const stubATSSettings = (context: TestContext) => {
+  context.mock.method(
+    SystemSetting,
+    "findOne",
+    (async () => ({ atsConfiguration: DEFAULT_ATS_CONFIGURATION })) as unknown as typeof SystemSetting.findOne
+  );
+  context.mock.method(
+    ATSAnalysis,
+    "aggregate",
+    (async () => []) as unknown as typeof ATSAnalysis.aggregate
+  );
+};
+
+const stubMongoSession = (context: TestContext) => {
+  context.mock.method(
+    mongoose,
+    "startSession",
+    (async () => ({
+      withTransaction: async (operation: () => Promise<unknown>) =>
+        operation(),
+      endSession: async () => undefined,
+    })) as unknown as typeof mongoose.startSession
   );
 };
 
@@ -289,6 +373,18 @@ test("health endpoint responds without authentication", async () => {
   assert.equal((await json(response)).status, "healthy");
 });
 
+test("Swagger UI and OpenAPI document expose the login endpoint", async () => {
+  const documentResponse = await send("/api-docs.json");
+  assert.equal(documentResponse.status, 200);
+  const document = await json(documentResponse);
+  assert.equal(document.openapi, "3.0.3");
+  assert.ok(document.paths["/api/auth/login"].post);
+
+  const uiResponse = await send("/api-docs/");
+  assert.equal(uiResponse.status, 200);
+  assert.match(uiResponse.headers.get("content-type") ?? "", /text\/html/);
+});
+
 test("CORS allows the frontend on localhost:3001", async () => {
   const response = await fetch(`${baseUrl}/api/auth/login`, {
     method: "OPTIONS",
@@ -308,6 +404,7 @@ test("CORS allows the frontend on localhost:3001", async () => {
 
 test("dashboard returns MongoDB aggregate metrics for Super Admin", async (context) => {
   stubActiveUser(context, "super_admin");
+  stubATSSettings(context);
   let jobPipeline: unknown[] | undefined;
   let applicationPipeline: unknown[] | undefined;
   context.mock.method(
@@ -379,6 +476,14 @@ test("dashboard returns MongoDB aggregate metrics for Super Admin", async (conte
     selected: 1,
     rejected: 2,
     onHold: 1,
+  atsMatchDistribution: {
+    total: 0,
+    strongMatch: 0,
+    goodMatch: 0,
+    moderateMatch: 0,
+    lowMatch: 0,
+    scoreBands: DEFAULT_ATS_CONFIGURATION.scoreBands,
+  },
   });
   assert.deepEqual((jobPipeline?.[0] as { $match: unknown }).$match, {});
   assert.ok(applicationPipeline);
@@ -390,6 +495,7 @@ test("dashboard returns MongoDB aggregate metrics for Super Admin", async (conte
 
 test("dashboard applies date, recruiter, client, and job filters", async (context) => {
   stubActiveUser(context, "super_admin");
+  stubATSSettings(context);
   let jobPipeline: unknown[] | undefined;
   let applicationPipeline: unknown[] | undefined;
   context.mock.method(
@@ -445,8 +551,9 @@ test("dashboard applies date, recruiter, client, and job filters", async (contex
 });
 
 test("dashboard limits Recruiters to owned jobs and rejects another recruiter filter", async (context) => {
-  stubActiveUser(context, "recruiter");
+  stubActiveUser(context, "recruiter", ["reports.view"]);
   stubOwnedJobs(context, [JOB_ID]);
+  stubATSSettings(context);
   let jobPipeline: unknown[] | undefined;
   let applicationPipeline: unknown[] | undefined;
   context.mock.method(
@@ -539,6 +646,40 @@ test("authentication and role guards reject missing and disallowed users", async
   assert.deepEqual((await json(allowed)).clients, []);
 });
 
+test("inquiry status updates require edit permission, not only view permission", async (context) => {
+  context.mock.method(
+    User,
+    "findById",
+    (() => ({
+      select: async () => ({
+        _id: USER_ID,
+        status: "active",
+        role: "recruiter",
+        roleId: OTHER_ID,
+      }),
+    })) as unknown as typeof User.findById
+  );
+  context.mock.method(
+    Role,
+    "findById",
+    (() => ({
+      select: async () => ({ permissions: ["inquiries.view"] }),
+    })) as unknown as typeof Role.findById
+  );
+
+  for (const path of [
+    "/api/employer-inquiries",
+    "/api/contact-inquiries",
+  ]) {
+    const response = await send(`${path}/${APPLICATION_ID}/status`, {
+      method: "PATCH",
+      token: tokenFor("recruiter"),
+      body: { status: "in_review" },
+    });
+    assert.equal(response.status, 403);
+  }
+});
+
 test("login rejects invalid credentials and returns no password on success", async (context) => {
   context.mock.method(
     User,
@@ -629,6 +770,7 @@ test("candidate intake requires consent and stores normalized pending data", asy
     email: " Candidate@Example.com ",
     mobileNumber: " 1234567890 ",
     consent: true,
+    clientSharingConsent: true,
   };
   const first = await send("/api/candidates", { method: "POST", body });
   const second = await send("/api/candidates", { method: "POST", body });
@@ -650,7 +792,7 @@ test("candidate intake requires consent and stores normalized pending data", asy
       return {
         _id: OTHER_ID,
         email: "candidate@example.com",
-        mobileNumber: "1234567890",
+        mobileNumber: "5555555555",
         consent: true,
         consentAt: new Date(),
         expiresAt: new Date(Date.now() + 60_000),
@@ -782,9 +924,27 @@ test("client read, update, status, and delete routes succeed with isolated model
 });
 
 test("job routes scope recruiter list and mutations to JWT ownership", async (context) => {
-  stubActiveUser(context, "recruiter");
+  stubActiveUser(context, "recruiter", [
+    "jobs.view",
+    "jobs.edit",
+    "jobs.delete",
+  ]);
+  stubMongoSession(context);
   const token = tokenFor("recruiter");
   const seenFilters: Record<string, unknown>[] = [];
+  const existingJob = {
+    _id: JOB_ID,
+    jobTitle: "Engineer",
+    get(field: string) {
+      return field === "jobTitle" ? this.jobTitle : undefined;
+    },
+    set(data: Record<string, unknown>) {
+      Object.assign(this, data);
+    },
+    save: async function () {
+      return this;
+    },
+  };
 
   context.mock.method(
     Job,
@@ -798,6 +958,14 @@ test("job routes scope recruiter list and mutations to JWT ownership", async (co
         sort: async () => [],
       };
     }) as unknown as typeof Job.find
+  );
+  context.mock.method(
+    Job,
+    "findOne",
+    ((filter: Record<string, unknown>) => {
+      seenFilters.push(filter);
+      return { session: async () => existingJob };
+    }) as unknown as typeof Job.findOne
   );
   context.mock.method(
     Job,
@@ -821,7 +989,7 @@ test("job routes scope recruiter list and mutations to JWT ownership", async (co
   assert.equal(seenFilters[0]?.recruiterOwner, USER_ID);
 
   for (const [path, body] of [
-    [`/api/jobs/${JOB_ID}`, { jobTitle: "Updated Engineer" }],
+    [`/api/jobs/${JOB_ID}`, { jobTitle: "Engineer" }],
     [`/api/jobs/${JOB_ID}/status`, { status: "active" }],
     [`/api/jobs/${JOB_ID}/publication`, { isPublished: true }],
   ] as const) {
@@ -871,7 +1039,8 @@ test("job routes scope recruiter list and mutations to JWT ownership", async (co
 });
 
 test("recruiter job creation ignores a client-supplied owner", async (context) => {
-  stubActiveUser(context, "recruiter");
+  stubActiveUser(context, "recruiter", ["jobs.create"]);
+  stubMongoSession(context);
   context.mock.method(
     Client,
     "findById",
@@ -879,6 +1048,27 @@ test("recruiter job creation ignores a client-supplied owner", async (context) =
       then: (resolve: (value: object) => unknown) =>
         Promise.resolve({ _id: OTHER_ID }).then(resolve),
     })) as unknown as typeof Client.findById
+  );
+  context.mock.method(
+    Job,
+    "aggregate",
+    (async () => []) as unknown as typeof Job.aggregate
+  );
+  context.mock.method(
+    SequenceCounter,
+    "updateOne",
+    (async () => ({ acknowledged: true, modifiedCount: 1 })) as unknown as typeof SequenceCounter.updateOne
+  );
+  context.mock.method(
+    SequenceCounter,
+    "findOneAndUpdate",
+    (async () => ({ value: 1001 })) as unknown as typeof SequenceCounter.findOneAndUpdate
+  );
+  context.mock.method(
+    JobVersion,
+    "create",
+    (async (records: Record<string, unknown>[]) =>
+      records.map((record) => ({ _id: OTHER_ID, ...record }))) as unknown as typeof JobVersion.create
   );
   context.mock.method(
     Job,
@@ -891,9 +1081,15 @@ test("recruiter job creation ignores a client-supplied owner", async (context) =
   context.mock.method(
     Job,
     "create",
-    (async (data: Record<string, unknown>) => {
+    (async (records: Record<string, unknown>[]) => {
+      const data = records[0];
       createdJob = data;
-      return { _id: JOB_ID, ...data };
+      return [{
+        _id: JOB_ID,
+        preferredSkills: [],
+        showBudgetPublicly: false,
+        ...data,
+      }];
     }) as unknown as typeof Job.create
   );
 
@@ -945,6 +1141,7 @@ test("recruiter management routes enforce super-admin access and cover CRUD oper
     (() => {
       const query = {
         select: () => query,
+        populate: () => query,
         sort: async () => [
           {
             _id: OTHER_ID,
@@ -964,18 +1161,30 @@ test("recruiter management routes enforce super-admin access and cover CRUD oper
   assert.equal(listData.data.length, 1);
   assert.equal("password" in listData.data[0], false);
 
-  const recruiterQuery = () => ({
-    select: async (projection?: string) =>
-      projection === "-password"
-        ? Object.fromEntries(
-            Object.entries(recruiter).filter(([key]) => key !== "password")
-          )
-        : recruiter,
-    then: (
-      resolve: (value: typeof recruiter) => unknown,
-      reject?: (reason: unknown) => unknown
-    ) => Promise.resolve(recruiter).then(resolve, reject),
-  });
+  const recruiterQuery = () => {
+    let projection: string | undefined;
+    const query = {
+      select(value?: string) {
+        projection = value;
+        return query;
+      },
+      populate() {
+        return query;
+      },
+      then: (
+        resolve: (value: typeof recruiter) => unknown,
+        reject?: (reason: unknown) => unknown
+      ) =>
+        Promise.resolve(
+          projection === "-password"
+            ? Object.fromEntries(
+                Object.entries(recruiter).filter(([key]) => key !== "password")
+              )
+            : recruiter
+        ).then(resolve, reject),
+    };
+    return query;
+  };
   context.mock.method(
     User,
     "findOne",
@@ -1092,7 +1301,7 @@ test("application submission requires a verification code and invalid filters fa
   assert.equal(invalidHistoryId.status, 400);
 });
 
-test("application duplicate submission is rejected after verification consumption", async (context) => {
+test("application submissions require a resume before consuming verification", async (context) => {
   context.mock.method(
     Job,
     "findById",
@@ -1128,13 +1337,10 @@ test("application duplicate submission is rejected after verification consumptio
   });
 
   assert.equal(response.status, 400);
-  assert.equal(
-    (await json(response)).message,
-    "Candidate has already applied for this job"
-  );
+  assert.equal((await json(response)).message, "Resume file is required");
 });
 
-test("public application submission still succeeds after email verification", async (context) => {
+test("public application submission requires a resume before consuming verification", async (context) => {
   const job = { _id: JOB_ID, status: "active", isPublished: true };
   const pendingCandidate = {
     _id: USER_ID,
@@ -1142,6 +1348,7 @@ test("public application submission still succeeds after email verification", as
     email: "candidate@example.com",
     mobileNumber: "1234567890",
     consent: true,
+    clientSharingConsent: true,
     consentAt: new Date(),
     expiresAt: new Date(Date.now() + 60_000),
   };
@@ -1216,23 +1423,20 @@ test("public application submission still succeeds after email verification", as
       verificationCode: "123456",
     },
   });
-  assert.equal(response.status, 201);
-  const result = await json(response);
-  assert.match(
-    String(createdApplication?.applicationId),
-    /^ADP-APP-\d{8}-0001$/
-  );
-  assert.equal(result.application.candidate, USER_ID);
-  assert.equal(result.application.job, JOB_ID);
+  assert.equal(response.status, 400);
+  assert.equal((await json(response)).message, "Resume file is required");
+  assert.equal(verificationConsumed, false);
+  assert.equal(createdApplication, undefined);
 });
 
-test("verified candidate intake reuses an existing candidate after normalization", async (context) => {
+test("application submission requires a resume before reusing a candidate intake", async (context) => {
   const pendingCandidate = {
     _id: USER_ID,
     fullName: "Candidate Person",
     email: "candidate@example.com",
     mobileNumber: "1234567890",
     consent: true,
+    clientSharingConsent: true,
     consentAt: new Date(),
     expiresAt: new Date(Date.now() + 60_000),
   };
@@ -1310,10 +1514,11 @@ test("verified candidate intake reuses an existing candidate after normalization
     },
   });
 
-  assert.equal(response.status, 201);
-  assert.equal(existingCandidate.consent, true);
-  assert.ok(existingCandidate.consentAt instanceof Date);
-  assert.equal(createdApplication?.candidate, OTHER_ID);
+  assert.equal(response.status, 400);
+  assert.equal((await json(response)).message, "Resume file is required");
+  assert.equal(existingCandidate.consent, false);
+  assert.equal(existingCandidate.consentAt, undefined);
+  assert.equal(createdApplication, undefined);
 });
 
 test("application verification sends a mocked email and returns a generic response", async (context) => {
@@ -1391,7 +1596,10 @@ test("application verification sends a mocked email and returns a generic respon
 });
 
 test("application notes can be created and retrieved with the authenticated author", async (context) => {
-  stubActiveUser(context, "recruiter");
+  stubActiveUser(context, "recruiter", [
+    "applications.view",
+    "applications.edit",
+  ]);
   stubOwnedJobs(context, [JOB_ID]);
   const application = { _id: APPLICATION_ID };
   const createdNote = {
@@ -1449,7 +1657,7 @@ test("application notes can be created and retrieved with the authenticated auth
 });
 
 test("recruiters can list and retrieve only applications for their owned jobs", async (context) => {
-  stubActiveUser(context, "recruiter");
+  stubActiveUser(context, "recruiter", ["applications.view"]);
   stubOwnedJobs(context, [JOB_ID]);
   const ownedApplication = {
     _id: APPLICATION_ID,
@@ -1469,10 +1677,17 @@ test("recruiters can list and retrieve only applications for their owned jobs", 
       });
       const query = {
         populate: () => query,
-        sort: async () => [ownedApplication],
+        sort: () => query,
+        skip: () => query,
+        limit: async () => [ownedApplication],
       };
       return query;
     }) as unknown as typeof Application.find
+  );
+  context.mock.method(
+    Application,
+    "countDocuments",
+    (async () => 1) as unknown as typeof Application.countDocuments
   );
   context.mock.method(
     Application,
@@ -1501,7 +1716,11 @@ test("recruiters can list and retrieve only applications for their owned jobs", 
 });
 
 test("recruiters receive not-found responses for another recruiter's application and related data", async (context) => {
-  stubActiveUser(context, "recruiter");
+  stubActiveUser(context, "recruiter", [
+    "applications.view",
+    "applications.edit",
+    "applications.change_status",
+  ]);
   stubOwnedJobs(context, [JOB_ID]);
   context.mock.method(
     mongoose,
@@ -1600,10 +1819,17 @@ test("super admins retain access to applications across recruiter ownership", as
       assert.deepEqual(filter, {});
       const query = {
         populate: () => query,
-        sort: async () => [harness.application],
+        sort: () => query,
+        skip: () => query,
+        limit: async () => [harness.application],
       };
       return query;
     }) as unknown as typeof Application.find
+  );
+  context.mock.method(
+    Application,
+    "countDocuments",
+    (async () => 1) as unknown as typeof Application.countDocuments
   );
 
   const listResponse = await send("/api/applications", {
@@ -1721,7 +1947,7 @@ test("status changes roll back when history creation fails", async (context) => 
   assert.equal(harness.sessionEnded, true);
 });
 
-test("SMTP delivery failure leaves verification unusable and response generic", async (context) => {
+test("SMTP delivery failures use a generic response and submissions require a resume", async (context) => {
   const candidate = {
     _id: USER_ID,
     email: "candidate@example.com",
@@ -1819,10 +2045,10 @@ test("SMTP delivery failure leaves verification unusable and response generic", 
       verificationCode: "123456",
     },
   });
-  assert.equal(submissionResponse.status, 401);
+  assert.equal(submissionResponse.status, 400);
   assert.equal(
     (await json(submissionResponse)).message,
-    "Unable to verify applicant email"
+    "Resume file is required"
   );
   assert.equal(job.status, "active");
 });

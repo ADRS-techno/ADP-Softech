@@ -42,6 +42,13 @@ export const loginUser = async (data: LoginInput) => {
   user.lastLogin = new Date();
   await user.save();
 
+  const assignedRole =
+    user.role === "recruiter" && user.roleId
+      ? await Role.findById(user.roleId).select("permissions")
+      : null;
+  const permissions =
+    user.role === "super_admin" ? [] : assignedRole?.permissions ?? [];
+
   // 5. Generate JWT token
   const token = generateToken(user._id.toString(), user.role);
 
@@ -54,6 +61,7 @@ export const loginUser = async (data: LoginInput) => {
       email: user.email,
       role: user.role,
       roleId: user.roleId,
+      permissions,
       status: user.status,
       lastLogin: user.lastLogin,
     },
@@ -71,10 +79,8 @@ export const createRecruiter = async (data: CreateRecruiterInput) => {
 
   const { name, email, password, roleId } = validation.data;
 
-  if (roleId) {
-    const role = await Role.findOne({ _id: roleId, isSystemRole: false });
-    if (!role) throw new Error("Recruiter role was not found");
-  }
+  const role = await Role.findOne({ _id: roleId, isSystemRole: false });
+  if (!role) throw new Error("Recruiter role was not found");
 
   // 1. Check if email already exists
   const existingUser = await User.findOne({ email });
