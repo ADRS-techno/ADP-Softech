@@ -67,7 +67,6 @@ export async function submitEmployerInquiry(
   const response = await apiRequest<InquiryResponse>("/employer-inquiries", {
     method: "POST",
     body: input,
-    token: null,
   });
   return { ...response.inquiry, notificationStatus: response.notificationStatus };
 }
@@ -78,7 +77,6 @@ export async function submitContactInquiry(
   const response = await apiRequest<InquiryResponse>("/contact-inquiries", {
     method: "POST",
     body: input,
-    token: null,
   });
   return { ...response.inquiry, notificationStatus: response.notificationStatus };
 }

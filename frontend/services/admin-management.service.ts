@@ -1,4 +1,5 @@
-import { apiRequest, getStoredSession } from "@/services/api-client";
+import { apiRequest } from "@/services/api-client";
+import { API_BASE_URL } from "@/services/api-config";
 import type { ApiAuditLog, ApiReports, ApiResume, ApiRole, ApiSystemSettings, ApiWebsiteContent } from "@/types/api";
 
 type RoleResponse = { data: ApiRole };
@@ -35,19 +36,18 @@ export async function uploadCandidateResume(
   file: File,
   applicationId?: string,
 ): Promise<ApiResume> {
-  const base = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:5000/api";
   const form = new FormData(); form.append("resume", file);
   if (applicationId) form.append("applicationId", applicationId);
-  const response = await fetch(`${base}/resumes/${candidateId}/upload`, { method: "POST", credentials: "include", headers: { Authorization: `Bearer ${getStoredSession()?.token ?? ""}` }, body: form });
+  const response = await fetch(`${API_BASE_URL}/resumes/${candidateId}/upload`, { method: "POST", credentials: "include", body: form });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || "Unable to upload resume.");
   return payload.resume as ApiResume;
 }
 
 export async function exportReports(query: Record<string, string | undefined>) {
-  const url = new URL(`${process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:5000/api"}/reports/export`);
+  const url = new URL(`${API_BASE_URL}/reports/export`);
   Object.entries(query).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); });
-  const response = await fetch(url, { credentials: "include", headers: { Authorization: `Bearer ${getStoredSession()?.token ?? ""}` } });
+  const response = await fetch(url, { credentials: "include" });
   if (!response.ok) throw new Error("Unable to export reports.");
   return response.blob();
 }

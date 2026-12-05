@@ -1,79 +1,47 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { getStoredSession } from "@/services/api-client";
-import { fetchCurrentUser, logoutSession } from "@/services/auth.service";
-import type { AuthSession } from "@/types/api";
+import {
+  clearSession,
+  getServerSessionState,
+  getSessionState,
+  refreshSession,
+  subscribeToSession,
+} from "@/services/session-store";
 
 export function useAuth(portal: "admin" | "super-admin" = "admin") {
   const router = useRouter();
-  const [session, setSession] = useState<AuthSession | null>(() =>
-    getStoredSession(),
-  );
-  const [isVerifying, setIsVerifying] = useState(() =>
-    Boolean(getStoredSession()?.token),
+  const { user, isVerifying } = useSyncExternalStore(
+    subscribeToSession,
+    getSessionState,
+    getServerSessionState,
   );
 
   useEffect(() => {
-    const stored = getStoredSession();
-    if (!stored?.token) {
-      return;
-    }
-
-    let cancelled = false;
-    fetchCurrentUser()
-      .then((me) => {
-        if (cancelled) return;
-        setSession((current) =>
-          current
-            ? {
-                ...current,
-                user: {
-                  ...current.user,
-                  role: me.role,
-                  permissions: me.permissions ?? [],
-                },
-              }
-            : null,
-        );
-      })
-      .catch(() => {
-        if (cancelled) return;
-        logoutSession();
-        setSession(null);
-      })
-      .finally(() => {
-        if (!cancelled) setIsVerifying(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    void refreshSession();
   }, []);
 
-  const signOut = useCallback(() => {
-    logoutSession();
-    setSession(null);
+  const signOut = useCallback(async () => {
+    await clearSession();
     router.push(portal === "super-admin" ? "/super-admin/login" : "/admin/login");
   }, [portal, router]);
 
-  const permissions = session?.user?.permissions ?? [];
+  const permissions = user?.permissions ?? [];
   const hasPermission = useCallback(
     (permission: string) => {
-      if (!session?.user) return false;
-      if (session.user.role === "super_admin") return true;
-      return permissions.includes(permission);
+      if (!user) return false;
+      if (user.role === "super_admin") return true;
+      return (user.permissions ?? []).includes(permission);
     },
-    [permissions, session],
+    [user],
   );
 
   return {
-    session,
-    user: session?.user ?? null,
+    user,
     permissions,
     hasPermission,
-    isAuthenticated: Boolean(session?.token),
+    isAuthenticated: Boolean(user),
     isVerifying,
     signOut,
   };

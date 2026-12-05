@@ -1,20 +1,5 @@
 import type { PublicJob } from "@/constants/public-content";
-
-const DEFAULT_PUBLIC_API_ORIGIN = "http://localhost:5000";
-
-export function getPublicApiBaseUrl(): string {
-  const configuredBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-  if (configuredBase) {
-    return configuredBase.replace(/\/+$/, "").replace(/\/api$/, "");
-  }
-
-  const legacyApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
-  if (legacyApiUrl) {
-    return legacyApiUrl.replace(/\/+$/, "").replace(/\/api$/, "");
-  }
-
-  return DEFAULT_PUBLIC_API_ORIGIN;
-}
+import { API_ORIGIN } from "@/services/api-config";
 
 export class PublicApiError extends Error {
   status: number;
@@ -207,7 +192,7 @@ export async function fetchPublicJobs(params?: {
   location?: string;
   workMode?: "remote" | "hybrid" | "onsite";
 }): Promise<{ jobs: PublicJob[]; total: number; page: number; totalPages: number }> {
-  const url = new URL(`${getPublicApiBaseUrl()}/api/jobs/public`);
+  const url = new URL(`${API_ORIGIN}/api/jobs/public`);
   if (params?.page) url.searchParams.set("page", String(params.page));
   if (params?.limit) url.searchParams.set("limit", String(params.limit));
   if (params?.search) url.searchParams.set("search", params.search);
@@ -229,7 +214,7 @@ export async function fetchPublicJobs(params?: {
 
 export async function fetchPublicJobById(jobId: string): Promise<PublicJob> {
   const normalized = jobId.trim();
-  const url = `${getPublicApiBaseUrl()}/api/jobs/public/${encodeURIComponent(normalized)}`;
+  const url = `${API_ORIGIN}/api/jobs/public/${encodeURIComponent(normalized)}`;
   const response = await fetch(url, {
     method: "GET",
     cache: "no-store",
@@ -241,7 +226,7 @@ export async function fetchPublicJobById(jobId: string): Promise<PublicJob> {
 export async function createPublicCandidate(
   payload: CreateCandidatePayload,
 ): Promise<string> {
-  const response = await fetch(`${getPublicApiBaseUrl()}/api/candidates`, {
+  const response = await fetch(`${API_ORIGIN}/api/candidates`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -259,7 +244,7 @@ export async function requestApplicationVerification(
   jobId: string,
 ): Promise<{ success: boolean; message: string }> {
   const response = await fetch(
-    `${getPublicApiBaseUrl()}/api/applications/verification`,
+    `${API_ORIGIN}/api/applications/verification`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -272,7 +257,7 @@ export async function requestApplicationVerification(
 export async function submitPublicApplication(
   formData: FormData,
 ): Promise<SubmitApplicationResponse> {
-  const response = await fetch(`${getPublicApiBaseUrl()}/api/applications`, {
+  const response = await fetch(`${API_ORIGIN}/api/applications`, {
     method: "POST",
     body: formData,
   });
@@ -282,7 +267,7 @@ export async function submitPublicApplication(
 export async function submitEmployerInquiry(
   payload: EmployerInquiryPayload,
 ): Promise<EmployerInquiryResponse> {
-  const response = await fetch(`${getPublicApiBaseUrl()}/api/employer-inquiries`, {
+  const response = await fetch(`${API_ORIGIN}/api/employer-inquiries`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

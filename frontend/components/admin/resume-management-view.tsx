@@ -25,7 +25,8 @@ import {
 } from "@/services/admin-management.service";
 import { getApplicationsPage } from "@/services/applications.service";
 import { getJobs } from "@/services/jobs.service";
-import { ApiClientError, getStoredSession } from "@/services/api-client";
+import { ApiClientError } from "@/services/api-client";
+import { useAuth } from "@/hooks/use-auth";
 import type {
   ApiApplication,
   ApiApplicationResume,
@@ -730,6 +731,7 @@ function CandidateResumeVersions({
   target: SelectedTarget;
   onUploaded: () => void;
 }) {
+  const { user } = useAuth("admin");
   const [feedback, setFeedback] = useState("");
   const [feedbackError, setFeedbackError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -783,7 +785,7 @@ function CandidateResumeVersions({
     }
 
     if (
-      getStoredSession()?.user.role === "recruiter" &&
+      user?.role === "recruiter" &&
       !target.applicationId
     ) {
       setFeedbackError(
