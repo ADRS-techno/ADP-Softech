@@ -1,14 +1,10 @@
-import {
-  apiRequest,
-  clearStoredSession,
-  setStoredSession,
-} from "@/services/api-client";
-import type { ApiUser, AuthSession } from "@/types/api";
+import { apiRequest } from "@/services/api-client";
+import type { ApiUser } from "@/types/api";
 
 type LoginResponse = {
   success: boolean;
   message: string;
-  data: AuthSession;
+  data: { user: ApiUser };
 };
 
 type MeResponse = {
@@ -16,30 +12,37 @@ type MeResponse = {
   message: string;
   user: {
     userId: string;
+    name: string;
+    email: string;
     role: ApiUser["role"];
     permissions?: string[];
   };
 };
 
+// The backend keeps the session in an httpOnly cookie, so no token is stored
+// or read by frontend code.
 export async function loginWithCredentials(
   email: string,
   password: string,
-): Promise<AuthSession> {
+): Promise<ApiUser> {
   const response = await apiRequest<LoginResponse>("/auth/login", {
     method: "POST",
     body: { email, password },
-    token: null,
   });
-
-  setStoredSession(response.data);
-  return response.data;
+  return response.data.user;
 }
 
-export async function fetchCurrentUser(): Promise<MeResponse["user"]> {
-  const response = await apiRequest<MeResponse>("/auth/me");
-  return response.user;
+export async function fetchCurrentUser(): Promise<ApiUser> {
+  const { user } = await apiRequest<MeResponse>("/auth/me");
+  return {
+    id: user.userId,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    permissions: user.permissions ?? [],
+  } as ApiUser;
 }
 
-export function logoutSession(): void {
-  clearStoredSession();
+export async function logoutRequest(): Promise<void> {
+  await apiRequest("/auth/logout", { method: "POST" });
 }

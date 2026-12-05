@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { loginUser, createRecruiter } from "../services/auth.service";
 import { logAuditEvent } from "../middleware/auditLog.middleware";
 import type { AuthRequest } from "../middleware/auth.middleware";
+import { clearAuthCookie, setAuthCookie } from "../utils/authCookie";
 
 // Login controller
 export const loginController = async (
@@ -25,6 +26,7 @@ export const loginController = async (
       description: "User logged in successfully",
     });
 
+    setAuthCookie(res, result.token);
     res.status(200).json({
       success: true,
       message: "Login successful",
@@ -44,6 +46,12 @@ export const loginController = async (
       message,
     });
   }
+};
+
+// Logout controller
+export const logoutController = (_req: Request, res: Response): void => {
+  clearAuthCookie(res);
+  res.status(200).json({ success: true, message: "Logout successful" });
 };
 
 // Create Recruiter controller

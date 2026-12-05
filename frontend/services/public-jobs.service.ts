@@ -40,13 +40,11 @@ function toPublicJob(job: PublicJobRecord): PublicJob {
 export async function getPublishedJobs(): Promise<PublicJob[]> {
   const firstPage = await apiRequest<PublishedJobsResponse>("/jobs/public", {
     query: { page: "1", limit: "100" },
-    token: null,
   });
   const pages = await Promise.all(
     Array.from({ length: Math.max(0, firstPage.totalPages - 1) }, (_, index) =>
       apiRequest<PublishedJobsResponse>("/jobs/public", {
         query: { page: String(index + 2), limit: "100" },
-        token: null,
       }),
     ),
   );
@@ -58,7 +56,7 @@ export async function getPublishedJob(jobId: string): Promise<PublicJob | null> 
   try {
     const response = await apiRequest<PublishedJobResponse>(
       `/jobs/public/${encodeURIComponent(jobId)}`,
-      { token: null },
+      
     );
     return toPublicJob(response.job);
   } catch (error) {

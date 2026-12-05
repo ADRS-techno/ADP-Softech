@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PublicCareersView } from "@/components/public/public-careers-view";
+import { CareersPageClient } from "@/components/public/careers-page-client";
 
 export default function CareersPage() {
   return (
@@ -29,7 +29,7 @@ export default function CareersPage() {
 
       {/* Main Content Area */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 sm:py-18">
-        <PublicCareersView />
+        <CareersPageClient />
       </section>
     </main>
   );

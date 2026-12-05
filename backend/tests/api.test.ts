@@ -2074,3 +2074,24 @@ test("production error middleware hides unexpected internal errors", async (cont
     message: "Internal server error",
   });
 });
+
+test("session cookie authenticates, logout clears it and cross-site writes are blocked", async () => {
+  const logout = await fetch(`${baseUrl}/api/auth/logout`, { method: "POST" });
+  assert.equal(logout.status, 200);
+  const cleared = logout.headers.get("set-cookie") ?? "";
+  assert.match(cleared, /^adp_session=;/);
+  assert.match(cleared, /HttpOnly/i);
+
+  const crossSite = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: "POST",
+    headers: { Cookie: "adp_session=a.b.c", Origin: "https://attacker.example" },
+  });
+  assert.equal(crossSite.status, 403);
+
+  const badCookie = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { Cookie: "adp_session=a.b.c" },
+  });
+  assert.equal(badCookie.status, 401);
+  const body = (await badCookie.json()) as { message: string };
+  assert.equal(body.message, "Invalid or expired token");
+});

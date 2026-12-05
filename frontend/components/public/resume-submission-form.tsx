@@ -3,19 +3,26 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { PublicJob } from "@/constants/public-content";
-import { getPublishedJob } from "@/services/public-jobs.service";
 import {
   createPublicCandidate,
+  fetchPublicJobById,
+  fetchPublicJobs,
+  PublicApiError,
   requestApplicationVerification,
   submitPublicApplication,
-} from "@/services/public-application.service";
+} from "@/services/public-api";
 
-const maxResumeSize = 10 * 1024 * 1024; // 10 MB limit per DOCX
+const maxResumeSize = 10 * 1024 * 1024; // 10 MB limit matching backend resumeUpload.middleware.ts
 const allowedResumeExtension = /\.(pdf|doc|docx)$/i;
+const allowedMimeTypes = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
 
 function isFileList(value: unknown): value is FileList {
   return (
@@ -38,15 +45,17 @@ const resumeFileSchema = z
     if (!file) {
       context.addIssue({
         code: "custom",
-        message: "Please choose a resume file.",
+        message: "Please attach your resume (PDF, DOC, or DOCX).",
       });
       return;
     }
 
-    if (!allowedResumeExtension.test(file.name)) {
+    const hasValidExtension = allowedResumeExtension.test(file.name);
+    const hasValidMime = !file.type || allowedMimeTypes.has(file.type);
+    if (!hasValidExtension || !hasValidMime) {
       context.addIssue({
         code: "custom",
-        message: "Invalid file format. Upload a PDF, DOC, or DOCX document.",
+        message: "Only PDF, DOC, and DOCX files are allowed.",
       });
     }
 
@@ -57,6 +66,19 @@ const resumeFileSchema = z
       });
     }
   });
+
+const optionalExperienceSchema = z
+  .string()
+  .trim()
+  .optional()
+  .refine(
+    (value) => {
+      if (!value) return true;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed >= 0 && parsed <= 50;
+    },
+    { message: "Enter a valid experience between 0 and 50 years." },
+  );
 
 const resumeSubmissionSchema = z
   .object({
@@ -78,34 +100,35 @@ const resumeSubmissionSchema = z
     mobileNumber: z
       .string()
       .trim()
-      .min(10, "Enter a valid mobile number with country code.")
+      .min(10, "Mobile number must contain at least 10 digits.")
       .max(24, "Mobile number must be 24 characters or fewer.")
-      .regex(/^[+()\d.\-\s]+$/, "Use only digits and standard phone symbols (e.g. +91 98765 43210)."),
+      .regex(
+        /^[+()\d.\-\s]+$/,
+        "Use only digits and standard phone symbols (e.g. +91 98765 43210).",
+      ),
     currentLocation: z
       .string()
       .trim()
-      .min(2, "Enter your current city and country.")
-      .max(100, "Location must be 100 characters or fewer."),
-    totalExperience: z
-      .number({ error: "Enter your total experience in years." })
-      .min(0, "Experience cannot be less than 0.")
-      .max(50, "Enter a valid experience up to 50 years."),
-    relevantExperience: z.number().min(0).max(50).optional(),
+      .max(100, "Location must be 100 characters or fewer.")
+      .optional(),
+    totalExperience: optionalExperienceSchema,
+    relevantExperience: optionalExperienceSchema,
     primarySkills: z
       .string()
       .trim()
-      .min(2, "Enter primary skills and technologies.")
-      .max(400, "Skills must be 400 characters or fewer."),
-    noticePeriod: z.string().min(1, "Select your current notice period or availability."),
+      .max(400, "Skills must be 400 characters or fewer.")
+      .optional(),
+    noticePeriod: z.string().trim().max(100).optional(),
     resume: resumeFileSchema,
     consent: z.boolean().refine((accepted) => accepted === true, {
-      message: "You must consent to data processing for recruitment purposes.",
+      message: "You must consent to data processing and client sharing.",
     }),
   })
   .superRefine((values, context) => {
     if (
-      values.relevantExperience !== undefined &&
-      values.relevantExperience > values.totalExperience
+      values.totalExperience &&
+      values.relevantExperience &&
+      Number(values.relevantExperience) > Number(values.totalExperience)
     ) {
       context.addIssue({
         code: "custom",
@@ -117,15 +140,21 @@ const resumeSubmissionSchema = z
 
 type ResumeSubmissionValues = z.infer<typeof resumeSubmissionSchema>;
 
-interface SubmissionConfirmationData {
+interface PendingOtpStep {
+  candidateId: string;
+  jobId: string;
+  jobTitle: string;
+  email: string;
+  resumeFile: File;
+}
+
+interface SubmissionConfirmation {
   applicationId: string;
   jobId: string;
   jobTitle: string;
   appliedAt: string;
-  notificationStatus?: {
-    candidateAcknowledgement: "sent" | "disabled" | "failed";
-    internalNotification: "sent" | "disabled" | "failed";
-  };
+  resubmitted?: boolean;
+  notificationFailed?: boolean;
 }
 
 const inputClasses =
@@ -141,32 +170,45 @@ function FieldError({ message, id }: { message?: string; id: string }) {
   );
 }
 
+function formatFriendlyError(error: unknown): string {
+  if (error instanceof PublicApiError) {
+    if (error.status === 429) {
+      return "Too many requests. Please wait a minute and try again.";
+    }
+    if (error.errors && error.errors.length > 0) {
+      return error.errors.join(" ");
+    }
+    return error.message;
+  }
+  return "An unexpected network error occurred. Please try again.";
+}
+
 export function ResumeSubmissionForm() {
   const searchParams = useSearchParams();
   const selectedJobId = searchParams.get("jobId") ?? "";
+  const selectedJobTitle = searchParams.get("jobTitle") ?? "";
+
   const [enteredJobId, setEnteredJobId] = useState(selectedJobId);
-  const [jobLookup, setJobLookup] = useState<{
-    jobId: string;
-    job: PublicJob | null;
-    error: string;
-  }>({ jobId: "", job: null, error: "" });
-  const normalizedJobId = enteredJobId.trim();
-  const lookupIsCurrent = jobLookup.jobId === normalizedJobId;
-  const matchedJob = lookupIsCurrent ? jobLookup.job : null;
-  const jobLookupError = lookupIsCurrent ? jobLookup.error : "";
-  const isLookingUpJob = Boolean(normalizedJobId) && !lookupIsCurrent;
-  const [validationMessage, setValidationMessage] = useState("");
-  const [candidateId, setCandidateId] = useState("");
-  const [applicationJobId, setApplicationJobId] = useState("");
-  const [selectedResumeFile, setSelectedResumeFile] = useState<File | null>(null);
+  const [matchedJob, setMatchedJob] = useState<PublicJob | null>(null);
+  const [isLookingUpJob, setIsLookingUpJob] = useState(false);
+  const [jobLookupError, setJobLookupError] = useState<string | null>(null);
+  const [suggestedJobs, setSuggestedJobs] = useState<PublicJob[]>([]);
+
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingOtp, setPendingOtp] = useState<PendingOtpStep | null>(null);
   const [verificationCode, setVerificationCode] = useState("");
-  const [verificationRequested, setVerificationRequested] = useState(false);
-  const [isSubmittingVerification, setIsSubmittingVerification] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpStatusMessage, setOtpStatusMessage] = useState<string | null>(null);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [isResendingOtp, setIsResendingOtp] = useState(false);
+
   const [submittedApplication, setSubmittedApplication] =
-    useState<SubmissionConfirmationData | null>(null);
+    useState<SubmissionConfirmation | null>(null);
+
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<ResumeSubmissionValues>({
     resolver: zodResolver(resumeSubmissionSchema),
@@ -183,189 +225,407 @@ export function ResumeSubmissionForm() {
     },
   });
 
+  // Load up to 3 active published jobs for quick-select helper
   useEffect(() => {
-    const jobId = enteredJobId.trim();
-    if (!jobId) return;
+    let active = true;
+    fetchPublicJobs({ limit: 3 })
+      .then((result) => {
+        if (active) setSuggestedJobs(result.jobs);
+      })
+      .catch(() => {
+        // Non-blocking helper; main job lookup handles validation
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Validate entered Job ID against live backend
+  useEffect(() => {
+    const trimmed = enteredJobId.trim();
+    const isValidFormat = Boolean(trimmed) && /^ADP-JD-\d+$/i.test(trimmed);
 
     let cancelled = false;
-    const timeout = window.setTimeout(() => {
-      getPublishedJob(jobId)
-        .then((job) => {
-          if (!cancelled) setJobLookup({ jobId, job, error: "" });
-        })
-        .catch((cause: unknown) => {
-          if (!cancelled) {
-            setJobLookup({
-              jobId,
-              job: null,
-              error:
-                cause instanceof Error ? cause.message : "Unable to validate this Job ID.",
-            });
+    const timer = window.setTimeout(async () => {
+      if (!isValidFormat) {
+        if (!cancelled) {
+          setMatchedJob(null);
+          setJobLookupError(null);
+        }
+        return;
+      }
+
+      setIsLookingUpJob(true);
+      setJobLookupError(null);
+      try {
+        const job = await fetchPublicJobById(trimmed);
+        if (!cancelled) {
+          setMatchedJob(job);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setMatchedJob(null);
+          if (error instanceof PublicApiError && (error.status === 404 || error.status === 400)) {
+            setJobLookupError("This Job ID is invalid, closed, expired, or no longer accepting applications.");
+          } else {
+            setJobLookupError("Unable to verify Job ID right now. Please try again.");
           }
-        });
-    }, 300);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLookingUpJob(false);
+        }
+      }
+    }, isValidFormat ? 300 : 0);
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timeout);
+      window.clearTimeout(timer);
     };
   }, [enteredJobId]);
 
-  async function onValidForm(values: ResumeSubmissionValues) {
-    setValidationMessage("");
+  async function onStartVerification(values: ResumeSubmissionValues) {
+    setSubmitError(null);
+    const normalizedJobId = values.jobId.trim().toUpperCase();
+    const resumeFile = values.resume.item(0);
+
+    if (!resumeFile) {
+      setSubmitError("Please attach your resume (PDF, DOC, or DOCX).");
+      return;
+    }
+
     try {
-      const job = await getPublishedJob(values.jobId.trim());
-      if (!job) {
-        setValidationMessage(
-          "This Job ID is invalid, closed, unpublished, or no longer accepting applications.",
-        );
-        return;
-      }
+      // 1. Verify live job is active & published
+      const liveJob =
+        matchedJob && matchedJob.jobId.toUpperCase() === normalizedJobId
+          ? matchedJob
+          : await fetchPublicJobById(normalizedJobId);
+      setMatchedJob(liveJob);
 
-      const resume = values.resume.item(0);
-      if (!resume) {
-        setValidationMessage("Select a resume file before continuing.");
-        return;
-      }
-
-      setSelectedResumeFile(resume);
-      setApplicationJobId(job.jobId);
-      if (candidateId) {
-        await requestApplicationVerification(candidateId, job.jobId);
-        setVerificationRequested(true);
-        return;
-      }
-
-      const newCandidateId = await createPublicCandidate({
-        fullName: values.fullName,
-        email: values.email,
-        mobileNumber: values.mobileNumber,
+      // 2. Stage candidate intake
+      const candidateId = await createPublicCandidate({
+        fullName: values.fullName.trim(),
+        email: values.email.trim(),
+        mobileNumber: values.mobileNumber.trim(),
         consent: true,
         clientSharingConsent: true,
-        currentLocation: values.currentLocation,
-        totalExperience: values.totalExperience,
-        ...(values.relevantExperience !== undefined
-          ? { relevantExperience: values.relevantExperience }
+        ...(values.currentLocation?.trim()
+          ? { currentLocation: values.currentLocation.trim() }
           : {}),
-        primarySkills: values.primarySkills,
-        currentNoticePeriod: values.noticePeriod,
+        ...(values.totalExperience
+          ? { totalExperience: Number(values.totalExperience) }
+          : {}),
+        ...(values.relevantExperience
+          ? { relevantExperience: Number(values.relevantExperience) }
+          : {}),
+        ...(values.primarySkills?.trim()
+          ? { primarySkills: values.primarySkills.trim() }
+          : {}),
+        ...(values.noticePeriod?.trim()
+          ? { currentNoticePeriod: values.noticePeriod.trim() }
+          : {}),
       });
-      setCandidateId(newCandidateId);
-      await requestApplicationVerification(newCandidateId, job.jobId);
-      setVerificationRequested(true);
-    } catch (error) {
-      setValidationMessage(
-        error instanceof Error ? error.message : "Unable to start your application. Please try again.",
+
+      // 3. Request email verification code
+      await requestApplicationVerification(candidateId, liveJob.jobId);
+
+      setPendingOtp({
+        candidateId,
+        jobId: liveJob.jobId,
+        jobTitle: liveJob.title,
+        email: values.email.trim(),
+        resumeFile,
+      });
+      setVerificationCode("");
+      setOtpError(null);
+      setOtpStatusMessage(
+        `A 6-digit verification code has been sent to ${values.email.trim()}.`,
       );
+    } catch (error) {
+      if (error instanceof PublicApiError && error.status === 404) {
+        setSubmitError("This Job ID is invalid, closed, or no longer accepting applications.");
+      } else {
+        setSubmitError(formatFriendlyError(error));
+      }
     }
   }
 
-  async function onSubmitVerification(event: FormEvent<HTMLFormElement>) {
+  async function onConfirmOtpAndSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!/^\d{6}$/.test(verificationCode)) {
-      setValidationMessage("Enter the six-digit verification code.");
+    if (!pendingOtp) return;
+
+    const trimmedCode = verificationCode.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setOtpError("Please enter the 6-digit verification code sent to your email.");
       return;
     }
 
-    if (!selectedResumeFile || !applicationJobId || !candidateId) {
-      setValidationMessage("Select a resume file before continuing.");
-      return;
-    }
+    setIsVerifyingOtp(true);
+    setOtpError(null);
 
-    setIsSubmittingVerification(true);
-    setValidationMessage("");
     try {
-      const application = await submitPublicApplication({
-        candidateId,
-        jobId: applicationJobId,
-        verificationCode,
-        resume: selectedResumeFile,
+      const formData = new FormData();
+      formData.append("candidateId", pendingOtp.candidateId);
+      formData.append("jobId", pendingOtp.jobId);
+      formData.append("verificationCode", trimmedCode);
+      formData.append("resume", pendingOtp.resumeFile);
+
+      const response = await submitPublicApplication(formData);
+      setSubmittedApplication({
+        applicationId: response.application.applicationId,
+        jobId: response.application.jobId,
+        jobTitle: response.application.jobTitle || pendingOtp.jobTitle,
+        appliedAt: response.application.appliedAt,
+        resubmitted: response.resubmitted,
+        notificationFailed:
+          response.notificationStatus?.candidateAcknowledgement === "failed" ||
+          response.notificationStatus?.internalNotification === "failed",
       });
-      setSubmittedApplication(application);
+      setPendingOtp(null);
     } catch (error) {
-      setValidationMessage(
-        error instanceof Error ? error.message : "Unable to submit your application. Please try again.",
-      );
+      setOtpError(formatFriendlyError(error));
     } finally {
-      setIsSubmittingVerification(false);
+      setIsVerifyingOtp(false);
     }
+  }
+
+  async function onResendOtp() {
+    if (!pendingOtp) return;
+    setIsResendingOtp(true);
+    setOtpError(null);
+    setOtpStatusMessage(null);
+    try {
+      await requestApplicationVerification(pendingOtp.candidateId, pendingOtp.jobId);
+      setOtpStatusMessage(
+        `If eligible, a new verification code has been sent to ${pendingOtp.email}.`,
+      );
+    } catch (error) {
+      setOtpError(formatFriendlyError(error));
+    } finally {
+      setIsResendingOtp(false);
+    }
+  }
+
+  if (submittedApplication) {
+    const formattedDate = submittedApplication.appliedAt
+      ? new Date(submittedApplication.appliedAt).toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })
+      : new Date().toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+
+    return (
+      <section
+        aria-labelledby="application-confirmation-heading"
+        className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 sm:p-8"
+      >
+        <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
+          {submittedApplication.resubmitted
+            ? "Application updated"
+            : "Application received"}
+        </p>
+        <h2
+          className="mt-3 text-2xl font-semibold text-slate-950"
+          id="application-confirmation-heading"
+        >
+          Thank you for your submission.
+        </h2>
+        <dl className="mt-6 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-xl bg-white p-4">
+            <dt className="text-xs font-semibold uppercase text-slate-500">
+              Application ID
+            </dt>
+            <dd className="mt-2 font-semibold text-slate-950">
+              {submittedApplication.applicationId}
+            </dd>
+          </div>
+          <div className="rounded-xl bg-white p-4">
+            <dt className="text-xs font-semibold uppercase text-slate-500">
+              Job ID
+            </dt>
+            <dd className="mt-2 font-semibold text-slate-950">
+              {submittedApplication.jobId}
+            </dd>
+          </div>
+          <div className="rounded-xl bg-white p-4">
+            <dt className="text-xs font-semibold uppercase text-slate-500">
+              Position
+            </dt>
+            <dd className="mt-2 font-semibold text-slate-950">
+              {submittedApplication.jobTitle}
+            </dd>
+          </div>
+          <div className="rounded-xl bg-white p-4">
+            <dt className="text-xs font-semibold uppercase text-slate-500">
+              Submitted On
+            </dt>
+            <dd className="mt-2 font-semibold text-slate-950">{formattedDate}</dd>
+          </div>
+        </dl>
+        {submittedApplication.notificationFailed && (
+          <p
+            className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+            role="status"
+          >
+            Your application was received, but one or more email notifications could not
+            be delivered. The recruitment team can still access your application.
+          </p>
+        )}
+        <p className="mt-5 text-sm leading-6 text-slate-700">
+          Your application has been received and is subject to review by ADP Softech&apos;s
+          recruitment team. This confirmation does not promise an interview or selection.
+        </p>
+        <div className="mt-6">
+          <Link
+            href="/careers"
+            className="inline-flex items-center rounded-full bg-[oklch(39.8%_0.07_227.392)] px-6 py-2.5 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#07394B]"
+          >
+            Browse more openings →
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  if (pendingOtp) {
+    return (
+      <form className="space-y-6" onSubmit={onConfirmOtpAndSubmit} noValidate>
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-[#17647B]">
+            Step 2 of 2 • Email Verification
+          </p>
+          <h2 className="mt-2 text-xl sm:text-2xl font-bold text-[#152B38]">
+            Enter Verification Code
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-[#4F6A78]">
+            A 6-digit verification code has been sent to{" "}
+            <span className="font-semibold text-[#152B38]">{pendingOtp.email}</span>{" "}
+            for <span className="font-semibold text-[#152B38]">{pendingOtp.jobId}</span>{" "}
+            ({pendingOtp.jobTitle}). Enter the code below to submit your application and resume.
+          </p>
+        </div>
+
+        {otpStatusMessage && (
+          <div className="rounded-xl border border-[#BCE0EC] bg-[#F1F8FB] p-3.5 text-xs sm:text-sm text-[#07394B]">
+            {otpStatusMessage}
+          </div>
+        )}
+
+        {otpError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs sm:text-sm font-medium text-rose-700"
+          >
+            {otpError}
+          </div>
+        )}
+
+        <div>
+          <label
+            htmlFor="otp-verification-code"
+            className="block text-xs font-bold uppercase tracking-wider text-[#152B38]"
+          >
+            6-Digit Verification Code <span className="text-rose-600">*</span>
+          </label>
+          <input
+            id="otp-verification-code"
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
+            autoComplete="one-time-code"
+            placeholder="e.g. 123456"
+            value={verificationCode}
+            onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
+            className={`${inputClasses} max-w-xs font-mono text-base tracking-widest`}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-[#DCE8ED]">
+          <button
+            type="submit"
+            disabled={isVerifyingOtp}
+            className="inline-flex items-center justify-center rounded-full bg-[oklch(39.8%_0.07_227.392)] px-7 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#07394B] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isVerifyingOtp ? "Submitting Application..." : "Verify & Submit Application →"}
+          </button>
+
+          <button
+            type="button"
+            disabled={isResendingOtp || isVerifyingOtp}
+            onClick={() => void onResendOtp()}
+            className="rounded-full border border-[#DCE8ED] bg-white px-5 py-3 text-xs sm:text-sm font-semibold text-[#152B38] transition hover:bg-[#F1F8FB] disabled:opacity-60"
+          >
+            {isResendingOtp ? "Sending..." : "Resend Code"}
+          </button>
+
+          <button
+            type="button"
+            disabled={isVerifyingOtp}
+            onClick={() => {
+              setPendingOtp(null);
+              setOtpError(null);
+            }}
+            className="text-xs font-semibold text-[#4F6A78] underline hover:text-[#152B38]"
+          >
+            Edit Details
+          </button>
+        </div>
+      </form>
+    );
   }
 
   return (
-    <>
-    {submittedApplication ? (
-      <section aria-labelledby="application-confirmation-heading" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 sm:p-8">
-        <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Application received</p>
-        <h2 className="mt-3 text-2xl font-semibold text-slate-950" id="application-confirmation-heading">Thank you for your submission.</h2>
-        <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl bg-white p-4"><dt className="text-xs font-semibold uppercase text-slate-500">Application ID</dt><dd className="mt-2 font-semibold text-slate-950">{submittedApplication.applicationId}</dd></div>
-          <div className="rounded-xl bg-white p-4"><dt className="text-xs font-semibold uppercase text-slate-500">Job ID</dt><dd className="mt-2 font-semibold text-slate-950">{submittedApplication.jobId}</dd></div>
-          <div className="rounded-xl bg-white p-4"><dt className="text-xs font-semibold uppercase text-slate-500">Position</dt><dd className="mt-2 font-semibold text-slate-950">{submittedApplication.jobTitle}</dd></div>
-          <div className="rounded-xl bg-white p-4"><dt className="text-xs font-semibold uppercase text-slate-500">Submitted</dt><dd className="mt-2 font-semibold text-slate-950">{new Date(submittedApplication.appliedAt).toLocaleString()}</dd></div>
-        </dl>
-        {(submittedApplication.notificationStatus?.candidateAcknowledgement === "failed" ||
-          submittedApplication.notificationStatus?.internalNotification === "failed") && (
-          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
-            Your application was received, but one or more email notifications could not be delivered. The recruitment team can still access your application.
-          </p>
-        )}
-        <p className="mt-5 text-sm leading-6 text-slate-700">Your application has been received and is subject to review. This confirmation does not promise an interview or selection.</p>
-      </section>
-    ) : verificationRequested ? (
-      <section className="rounded-2xl border border-blue-100 bg-blue-50 p-6 sm:p-8">
-        <h2 className="text-xl font-semibold text-slate-950">Verify your email</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-700">
-          If eligible, a six-digit verification code was sent to the email address you entered. The code expires after 10 minutes.
-        </p>
-        <form className="mt-6 space-y-4" onSubmit={onSubmitVerification}>
-          <label className="block text-sm font-medium text-slate-700" htmlFor="application-verification-code">
-            Verification code
-            <input
-              autoComplete="one-time-code"
-              className={inputClasses}
-              id="application-verification-code"
-              inputMode="numeric"
-              maxLength={6}
-              onChange={(event) => setVerificationCode(event.currentTarget.value.replace(/\D/g, ""))}
-              pattern="[0-9]{6}"
-              required
-              value={verificationCode}
-            />
-          </label>
-          {validationMessage && <p className="text-sm text-rose-700" role="alert">{validationMessage}</p>}
-          <button
-            className="rounded-full bg-[oklch(39.8%_0.07_227.392)] px-8 py-3.5 text-sm font-semibold text-white disabled:opacity-60"
-            disabled={isSubmittingVerification}
-            type="submit"
-          >
-            {isSubmittingVerification ? "Submitting…" : "Verify and submit application"}
-          </button>
-        </form>
-      </section>
-    ) : (
     <form
       className="space-y-6"
       noValidate
-      onSubmit={handleSubmit(onValidForm)}
+      onSubmit={handleSubmit(onStartVerification)}
     >
       <div>
         <h2 className="text-xl sm:text-2xl font-bold text-[#152B38]">
           Candidate Information
         </h2>
-        {selectedJobId && (
+        {selectedJobId && !matchedJob && !jobLookupError && (
           <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Selected job</p>
-            <p className="mt-1 font-semibold text-slate-950">{matchedJob?.title || "Published position"}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
+              Selected job
+            </p>
+            <p className="mt-1 font-semibold text-slate-950">
+              {selectedJobTitle || "Verifying position details..."}
+            </p>
             <p className="mt-1 text-sm text-slate-600">Job ID: {selectedJobId}</p>
           </div>
         )}
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Complete each field below. Verify your email address to submit your application.
+          Complete your details below and upload your resume. A 6-digit verification code
+          will be emailed to confirm your address before final submission.
         </p>
       </div>
 
+      {submitError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs sm:text-sm font-medium text-rose-700"
+        >
+          {submitError}
+        </div>
+      )}
+
       {/* Selected Job Card Preview */}
-      {matchedJob ? (
+      {isLookingUpJob ? (
+        <div className="rounded-2xl border border-[#DCE8ED] bg-[#F1F8FB] p-4 text-xs text-[#4F6A78]">
+          Verifying Job ID...
+        </div>
+      ) : jobLookupError ? (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-medium text-rose-700"
+        >
+          {jobLookupError}
+        </div>
+      ) : matchedJob ? (
         <div className="rounded-2xl border border-[oklch(39.8%_0.07_227.392)]/40 bg-[#DCEFF5]/50 p-4 flex items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -373,18 +633,18 @@ export function ResumeSubmissionForm() {
                 {matchedJob.jobId}
               </span>
               <span className="text-xs font-semibold text-[#07394B]">
-                {matchedJob.department || matchedJob.employmentType}
+                {matchedJob.department}
               </span>
             </div>
             <h3 className="mt-1.5 text-base font-bold text-[#152B38]">
               {matchedJob.title}
             </h3>
             <p className="text-xs text-[#4F6A78]">
-              {matchedJob.location} • {matchedJob.workMode} • {matchedJob.experienceRange}
+              {matchedJob.location} • {matchedJob.workMode} • {matchedJob.experience}
             </p>
           </div>
           <Link
-            href={`/careers/${matchedJob.jobId}`}
+            href={`/careers/${encodeURIComponent(matchedJob.jobId)}`}
             className="text-xs font-semibold text-[oklch(39.8%_0.07_227.392)] underline hover:text-[#07394B]"
           >
             View JD
@@ -395,24 +655,34 @@ export function ResumeSubmissionForm() {
           <p className="font-semibold text-[#152B38]">Need a Job ID?</p>
           <p className="mt-1">
             You can browse published openings on our{" "}
-            <Link href="/careers" className="text-[oklch(39.8%_0.07_227.392)] underline font-bold">
+            <Link
+              href="/careers"
+              className="text-[oklch(39.8%_0.07_227.392)] underline font-bold"
+            >
               Careers Page
-              </Link>{" "}
-              and click &quot;Apply Now&quot;.
+            </Link>{" "}
+            and click &quot;Apply Now&quot;
+            {suggestedJobs.length > 0 ? ", or select one of:" : "."}{" "}
+            {suggestedJobs.map((j, i) => (
+              <button
+                key={j.jobId}
+                type="button"
+                onClick={() => {
+                  setValue("jobId", j.jobId, { shouldValidate: true });
+                  setEnteredJobId(j.jobId);
+                }}
+                className="font-mono font-bold text-[#07394B] underline mx-1"
+              >
+                {j.jobId}
+                {i < suggestedJobs.length - 1 ? "," : ""}
+              </button>
+            ))}
           </p>
-          {jobLookupError && <p className="mt-2 text-rose-700" role="alert">{jobLookupError}</p>}
-          {enteredJobId.trim() && isLookingUpJob && (
-              <p className="mt-2" role="status">Checking published Job ID…</p>
-          )}
-          {enteredJobId.trim() && !isLookingUpJob && !matchedJob && !jobLookupError && (
-              <p className="mt-2 text-rose-700" role="status">This Job ID was not found or is no longer accepting applications.</p>
-          )}
         </div>
       )}
 
       {/* Form Fields Grid */}
       <div className="grid gap-5 sm:grid-cols-2">
-        {/* Job ID Field */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
             Job ID <span className="text-rose-600">*</span>
@@ -430,7 +700,6 @@ export function ResumeSubmissionForm() {
           <FieldError id="job-id-error" message={errors.jobId?.message} />
         </div>
 
-        {/* Full Name */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
             Full Name <span className="text-rose-600">*</span>
@@ -446,7 +715,6 @@ export function ResumeSubmissionForm() {
           <FieldError id="full-name-error" message={errors.fullName?.message} />
         </div>
 
-        {/* Email Address */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
             Email Address <span className="text-rose-600">*</span>
@@ -463,27 +731,25 @@ export function ResumeSubmissionForm() {
           <FieldError id="email-error" message={errors.email?.message} />
         </div>
 
-        {/* Mobile Number */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
             Mobile Number <span className="text-rose-600">*</span>
           </label>
           <input
             {...register("mobileNumber")}
-            aria-describedby={errors.mobileNumber ? "mobile-number-error" : undefined}
+            aria-describedby={errors.mobileNumber ? "mobile-error" : undefined}
             aria-invalid={Boolean(errors.mobileNumber)}
             autoComplete="tel"
             className={inputClasses}
             placeholder="+91 98765 43210"
             type="tel"
           />
-          <FieldError id="mobile-number-error" message={errors.mobileNumber?.message} />
+          <FieldError id="mobile-error" message={errors.mobileNumber?.message} />
         </div>
 
-        {/* Current Location */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
-            Current Location <span className="text-rose-600">*</span>
+            Current City &amp; Country
           </label>
           <input
             {...register("currentLocation")}
@@ -491,15 +757,14 @@ export function ResumeSubmissionForm() {
             aria-invalid={Boolean(errors.currentLocation)}
             autoComplete="address-level2"
             className={inputClasses}
-            placeholder="City, Country (e.g. Bengaluru, India)"
+            placeholder="e.g. Bengaluru, India"
           />
           <FieldError id="location-error" message={errors.currentLocation?.message} />
         </div>
 
-        {/* Notice Period */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
-            Notice Period / Availability <span className="text-rose-600">*</span>
+            Current / Notice Period
           </label>
           <select
             {...register("noticePeriod")}
@@ -507,24 +772,22 @@ export function ResumeSubmissionForm() {
             aria-invalid={Boolean(errors.noticePeriod)}
             className={inputClasses}
           >
-            <option value="">Select notice period</option>
-            <option value="Immediate">Immediate</option>
-            <option value="15 days">15 days</option>
-            <option value="30 days">30 days</option>
-            <option value="45 days">45 days</option>
-            <option value="60 days">60 days</option>
-            <option value="90 days">90 days</option>
+            <option value="">Select notice period (optional)</option>
+            <option value="Immediate / Serving Notice">Immediate / Serving Notice</option>
+            <option value="15 Days">15 Days</option>
+            <option value="30 Days">30 Days</option>
+            <option value="60 Days">60 Days</option>
+            <option value="90 Days">90 Days</option>
           </select>
           <FieldError id="notice-period-error" message={errors.noticePeriod?.message} />
         </div>
 
-        {/* Total Experience */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
-            Total Experience (Years) <span className="text-rose-600">*</span>
+            Total Experience (Years)
           </label>
           <input
-            {...register("totalExperience", { valueAsNumber: true })}
+            {...register("totalExperience")}
             aria-describedby={errors.totalExperience ? "total-experience-error" : undefined}
             aria-invalid={Boolean(errors.totalExperience)}
             className={inputClasses}
@@ -537,16 +800,15 @@ export function ResumeSubmissionForm() {
           <FieldError id="total-experience-error" message={errors.totalExperience?.message} />
         </div>
 
-        {/* Relevant Experience */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
             Relevant Experience (Years)
           </label>
           <input
-            {...register("relevantExperience", {
-              setValueAs: (value) => (value === "" ? undefined : Number(value)),
-            })}
-            aria-describedby={errors.relevantExperience ? "relevant-experience-error" : undefined}
+            {...register("relevantExperience")}
+            aria-describedby={
+              errors.relevantExperience ? "relevant-experience-error" : undefined
+            }
             aria-invalid={Boolean(errors.relevantExperience)}
             className={inputClasses}
             max={50}
@@ -555,14 +817,16 @@ export function ResumeSubmissionForm() {
             step="0.5"
             type="number"
           />
-          <FieldError id="relevant-experience-error" message={errors.relevantExperience?.message} />
+          <FieldError
+            id="relevant-experience-error"
+            message={errors.relevantExperience?.message}
+          />
         </div>
       </div>
 
-      {/* Primary Skills */}
       <div>
         <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
-          Primary Skills &amp; Tech Stack <span className="text-rose-600">*</span>
+          Primary Skills &amp; Tech Stack
         </label>
         <textarea
           {...register("primarySkills")}
@@ -575,7 +839,6 @@ export function ResumeSubmissionForm() {
         <FieldError id="primary-skills-error" message={errors.primarySkills?.message} />
       </div>
 
-      {/* Resume File Upload */}
       <div>
         <label className="block text-xs font-bold uppercase tracking-wider text-[#152B38]">
           Resume Upload (PDF, DOC, DOCX) <span className="text-rose-600">*</span>
@@ -594,7 +857,6 @@ export function ResumeSubmissionForm() {
         <FieldError id="resume-error" message={errors.resume?.message} />
       </div>
 
-      {/* Consent Checkbox per DOCX Section 6.2 */}
       <div>
         <label className="flex items-start gap-3 text-xs leading-5 text-[#3E5866]">
           <input
@@ -613,18 +875,15 @@ export function ResumeSubmissionForm() {
         <FieldError id="consent-error" message={errors.consent?.message} />
       </div>
 
-      {/* Submit Button */}
       <div className="pt-4 border-t border-[#DCE8ED]">
         <button
           className="inline-flex w-full items-center justify-center rounded-full bg-[oklch(39.8%_0.07_227.392)] px-8 py-3.5 text-sm font-semibold text-white shadow-md transition hover:bg-[#07394B] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           disabled={isSubmitting}
           type="submit"
         >
-          {isSubmitting ? "Submitting Application..." : "Submit Application →"}
+          {isSubmitting ? "Sending Verification Code..." : "Continue & Verify Email →"}
         </button>
       </div>
     </form>
-    )}
-    </>
   );
 }

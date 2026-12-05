@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ApiClientError } from "@/services/api-client";
-import { loginWithCredentials, logoutSession } from "@/services/auth.service";
+import { loginWithCredentials } from "@/services/auth.service";
+import { clearSession, startSession } from "@/services/session-store";
 
 export type LoginPortal = "admin" | "super-admin";
 
@@ -59,19 +60,20 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
     setIsSubmitting(true);
     setFeedback("");
     try {
-      const session = await loginWithCredentials(email.trim(), password);
-      if (portal === "super-admin" && session.user.role !== "super_admin") {
-        logoutSession();
+      const user = await loginWithCredentials(email.trim(), password);
+      if (portal === "super-admin" && user.role !== "super_admin") {
+        await clearSession();
         setFeedback("This account does not have Super Admin access.");
         return;
       }
-      if (portal === "admin" && session.user.role !== "recruiter") {
-        logoutSession();
+      if (portal === "admin" && user.role !== "recruiter") {
+        await clearSession();
         setFeedback("Super Admin accounts must sign in through /super-admin/login.");
         return;
       }
+      startSession(user);
       router.push(
-        session.user.role === "super_admin"
+        user.role === "super_admin"
           ? "/super-admin/dashboard"
           : "/admin/dashboard",
       );

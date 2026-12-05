@@ -81,21 +81,20 @@ Never commit SMTP credentials.
 
 ## Development
 
-Install dependencies from the repository root:
+Each application has its own `package.json`, `package-lock.json`, and
+`node_modules`. Install and run them in separate terminals:
 
 ```bash
+cd frontend
 npm install
+npm run dev
 ```
-
-Run each application in a separate terminal:
 
 ```bash
-npm run dev:frontend
-npm run dev:backend
+cd backend
+npm install
+npm run dev
 ```
-
-Frontend-only commands can also be run from `frontend/`, and backend commands
-from `backend/`.
 
 ## Frontend commands
 
