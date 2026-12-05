@@ -2095,3 +2095,32 @@ test("session cookie authenticates, logout clears it and cross-site writes are b
   const body = (await badCookie.json()) as { message: string };
   assert.equal(body.message, "Invalid or expired token");
 });
+
+test("super admin seed creates only when none exists and never updates", async (context) => {
+  const { ensureSuperAdmin } = await import("../src/services/superAdminSeed.service");
+  const { default: User } = await import("../src/models/User");
+  const keys = ["ADMIN_NAME", "ADMIN_EMAIL", "ADMIN_PASSWORD"] as const;
+  const original = keys.map((key) => process.env[key]);
+  context.after(() => {
+    keys.forEach((key, index) => {
+      if (original[index] === undefined) delete process.env[key];
+      else process.env[key] = original[index];
+    });
+  });
+
+  let found: unknown = null;
+  context.mock.method(User, "exists", async () => found);
+  const create = context.mock.method(User, "create", async () => ({}));
+
+  keys.forEach((key) => delete process.env[key]);
+  assert.equal(await ensureSuperAdmin(), "skipped");
+
+  process.env.ADMIN_NAME = "Seed Admin";
+  process.env.ADMIN_EMAIL = "Seed@Example.com";
+  process.env.ADMIN_PASSWORD = "SeedPassword123";
+  assert.equal(await ensureSuperAdmin(), "created");
+
+  found = { _id: "existing" };
+  assert.equal(await ensureSuperAdmin(), "exists");
+  assert.equal(create.mock.callCount(), 1);
+});
