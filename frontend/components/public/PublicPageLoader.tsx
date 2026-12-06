@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandMark } from "@/components/layout/BrandMark";
+import Image from "next/image";
 
 type PublicPageLoaderProps = {
   visible: boolean;
@@ -25,7 +25,14 @@ export function PublicPageLoader({ visible }: PublicPageLoaderProps) {
           visible ? "scale-100" : "scale-[0.94]"
         }`}
       >
-        <BrandMark className="h-16 w-16 rounded-2xl p-2.5 shadow-lg sm:h-24 sm:w-24 sm:rounded-[22px] sm:p-3.5" />
+        <Image
+          src="/images/logo.png"
+          alt=""
+          width={1480}
+          height={520}
+          priority
+          className="h-auto w-64 sm:w-96"
+        />
       </div>
     </div>
   );
