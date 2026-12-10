@@ -103,9 +103,6 @@ export type CreateJobPayload = {
   status?: BackendJobStatus;
   isPublished?: boolean;
 };
-  deadline?: string;
-  recruiterOwner?: string;
-};
 
 export type BackendApplicationStatus =
   | "new_application"
