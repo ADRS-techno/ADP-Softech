@@ -38,7 +38,7 @@ export interface PublicJob {
   requirements: string[];
   skills: string[];
   isPublished: true;
-  isActive: true;
+  isActive: boolean;
   postedDate: string;
   positions: number;
   workTimings?: string;
@@ -343,7 +343,7 @@ const toPublicJob = (job: IJob): PublicJob => {
     requirements,
     skills,
     isPublished: true,
-    isActive: true,
+    isActive: job.status === "active",
     postedDate: job.createdAt.toISOString(),
     positions: job.positions,
     ...(job.workTimings ? { workTimings: job.workTimings } : {}),
@@ -353,7 +353,6 @@ const toPublicJob = (job: IJob): PublicJob => {
 };
 
 const getPublishedJobBaseFilter = (): FilterQuery<IJob> => ({
-  status: "active",
   isPublished: true,
   publicJD: { $exists: true, $ne: "" },
   $or: [

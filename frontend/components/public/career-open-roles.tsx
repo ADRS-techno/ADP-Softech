@@ -278,14 +278,20 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
                       </span>
                     </div>
 
-                    <h4 className="mt-3 flex items-center gap-2 text-xl font-bold text-[#152B38]">
+                    <h4 className="mt-3 text-xl font-bold text-[#152B38]">
                       {job.title}
-                      <span
-                        aria-label={job.isActive ? "Active" : "Inactive"}
-                        className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${job.isActive ? "bg-emerald-500" : "bg-rose-500"}`}
-                        title={job.isActive ? "Active" : "Inactive"}
-                      />
                     </h4>
+                    <div className="mt-1.5">
+                      {job.isActive ? (
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-inset ring-red-600/20">
+                          Inactive
+                        </span>
+                      )}
+                    </div>
 
                     <p className="mt-1 text-xs text-[#607D8B]">
                       {job.location} • Experience: {job.experience}

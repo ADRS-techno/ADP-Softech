@@ -154,15 +154,19 @@ export function CareerDetailsClient({ jobId }: CareerDetailsClientProps) {
                 {job.department}
               </span>
             )}
+            {job.isActive ? (
+              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                Active
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-600/20">
+                Inactive
+              </span>
+            )}
           </div>
 
-          <h1 className="mt-4 max-w-4xl text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight flex flex-wrap items-center gap-3">
+          <h1 className="mt-4 max-w-4xl text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight">
             {job.title}
-            <span
-              aria-label={job.isActive ? "Active" : "Inactive"}
-              className={`inline-block h-3 w-3 shrink-0 rounded-full ${job.isActive ? "bg-emerald-400" : "bg-rose-400"}`}
-              title={job.isActive ? "Active" : "Inactive"}
-            />
           </h1>
 
           <p className="mt-4 text-xs sm:text-sm text-[#DCEFF5]/90">
