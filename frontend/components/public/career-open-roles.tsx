@@ -278,8 +278,13 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
                       </span>
                     </div>
 
-                    <h4 className="mt-3 text-xl font-bold text-[#152B38]">
+                    <h4 className="mt-3 flex items-center gap-2 text-xl font-bold text-[#152B38]">
                       {job.title}
+                      <span
+                        aria-label={job.isActive ? "Active" : "Inactive"}
+                        className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${job.isActive ? "bg-emerald-500" : "bg-rose-500"}`}
+                        title={job.isActive ? "Active" : "Inactive"}
+                      />
                     </h4>
 
                     <p className="mt-1 text-xs text-[#607D8B]">
