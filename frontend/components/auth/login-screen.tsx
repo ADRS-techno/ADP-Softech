@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ApiClientError } from "@/services/api-client";
-import { loginWithCredentials, logoutSession } from "@/services/auth.service";
+import { loginWithCredentials } from "@/services/auth.service";
+import { clearSession, startSession } from "@/services/session-store";
 
 export type LoginPortal = "admin" | "super-admin";
 
@@ -35,9 +37,15 @@ const portalContent = {
 
 function BrandMark() {
   return (
-    <div aria-label="ADP Softech" className="flex items-center gap-3">
-      <span className="flex size-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-sm font-bold tracking-tight text-white shadow-lg backdrop-blur-xl">ADP</span>
-      <span className="text-sm font-bold tracking-[0.18em] text-white">SOFTECH</span>
+    <div className="rounded-xl bg-white px-3 py-1.5 shadow-lg">
+      <Image
+        src="/images/logo.png"
+        alt="ADP Softech - Advanced Digital Placement"
+        width={1480}
+        height={520}
+        priority
+        className="h-10 w-auto sm:h-12"
+      />
     </div>
   );
 }
@@ -59,19 +67,20 @@ export function LoginScreen({ portal }: { portal: LoginPortal }) {
     setIsSubmitting(true);
     setFeedback("");
     try {
-      const session = await loginWithCredentials(email.trim(), password);
-      if (portal === "super-admin" && session.user.role !== "super_admin") {
-        logoutSession();
+      const user = await loginWithCredentials(email.trim(), password);
+      if (portal === "super-admin" && user.role !== "super_admin") {
+        await clearSession();
         setFeedback("This account does not have Super Admin access.");
         return;
       }
-      if (portal === "admin" && session.user.role !== "recruiter") {
-        logoutSession();
+      if (portal === "admin" && user.role !== "recruiter") {
+        await clearSession();
         setFeedback("Super Admin accounts must sign in through /super-admin/login.");
         return;
       }
+      startSession(user);
       router.push(
-        session.user.role === "super_admin"
+        user.role === "super_admin"
           ? "/super-admin/dashboard"
           : "/admin/dashboard",
       );

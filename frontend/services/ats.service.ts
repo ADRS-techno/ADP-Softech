@@ -1,4 +1,5 @@
-import { apiRequest, getStoredSession } from "@/services/api-client";
+import { apiRequest } from "@/services/api-client";
+import { API_BASE_URL } from "@/services/api-config";
 import type {
   ATSCandidateReport,
   ATSDistributionReport,
@@ -189,21 +190,14 @@ export async function exportATSReport(
   format: "csv" | "xlsx",
   candidateId?: string,
 ): Promise<{ blob: Blob; fileName: string }> {
-  const base =
-    process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
-    "http://localhost:5000/api";
-  const url = new URL(`${base}/reports/ats/export`);
+  const url = new URL(`${API_BASE_URL}/reports/ats/export`);
   url.searchParams.set("type", type);
   url.searchParams.set("format", format);
   if (candidateId) url.searchParams.set("candidateId", candidateId);
   Object.entries(filters).forEach(([key, value]) => {
     if (value !== undefined) url.searchParams.set(key, String(value));
   });
-  const token = getStoredSession()?.token;
-  const response = await fetch(url.toString(), {
-    credentials: "include",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const response = await fetch(url.toString(), { credentials: "include" });
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as {
       message?: string;

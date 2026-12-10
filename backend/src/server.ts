@@ -4,6 +4,7 @@ import connectDB from "./config/database";
 import { env } from "./config/env";
 import { isAiProviderConfigured } from "./integrations/ai.provider";
 import { startATSRecoveryWorker } from "./services/ats.service";
+import { ensureSuperAdmin } from "./services/superAdminSeed.service";
 
 const startServer = async (): Promise<void> => {
   try {
@@ -15,6 +16,7 @@ const startServer = async (): Promise<void> => {
     }
 
     await connectDB();
+    console.log(`Super Admin seed: ${await ensureSuperAdmin()}`);
     startATSRecoveryWorker();
 
     app.listen(env.PORT, () => {

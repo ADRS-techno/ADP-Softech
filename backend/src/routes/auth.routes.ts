@@ -2,6 +2,7 @@
 import { Router } from "express";
 import {
   loginController,
+  logoutController,
   createRecruiterController,
 } from "../controllers/auth.controller";
 import { authMiddleware, AuthRequest } from "../middleware/auth.middleware";
@@ -13,6 +14,8 @@ import {
 } from "../validators/auth.validator";
 import { loginRateLimit } from "../middleware/rateLimit.middleware";
 
+import User from "../models/User";
+
 const router = Router();
 
 // Login
@@ -23,12 +26,16 @@ router.post(
   loginController
 );
 
+// Logout
+router.post("/logout", logoutController);
+
 // Authentication test
-router.get("/me", authMiddleware, (req: AuthRequest, res) => {
+router.get("/me", authMiddleware, async (req: AuthRequest, res) => {
+  const profile = await User.findById(req.user!.userId).select("name email");
   res.status(200).json({
     success: true,
     message: "Authentication successful!",
-    user: req.user,
+    user: { ...req.user, name: profile?.name, email: profile?.email },
   });
 });
 

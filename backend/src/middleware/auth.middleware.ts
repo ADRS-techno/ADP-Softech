@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import User, { type UserRole } from "../models/User";
 import Role, { type Permission } from "../models/Role";
+import { AUTH_COOKIE_NAME } from "../utils/authCookie";
 
 const isUserRole = (role: unknown): role is UserRole =>
   role === "super_admin" || role === "recruiter";
@@ -24,10 +25,14 @@ export const authMiddleware = async (
   res: Response,
   next: NextFunction
 ): Promise<void> => {
-  // 1. Get token from request header
+  // 1. Browsers send the session cookie; API clients may send a bearer header
   const authHeader = req.headers.authorization;
+  const cookieToken: unknown = req.cookies?.[AUTH_COOKIE_NAME];
+  const authorization =
+    authHeader ??
+    (typeof cookieToken === "string" ? `Bearer ${cookieToken}` : undefined);
 
-  if (!authHeader) {
+  if (!authorization) {
     res.status(401).json({
       success: false,
       message: "Authentication token is required",
@@ -37,7 +42,7 @@ export const authMiddleware = async (
 
   const bearerTokenMatch =
     /^Bearer +([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(
-      authHeader
+      authorization
     );
 
   if (!bearerTokenMatch) {

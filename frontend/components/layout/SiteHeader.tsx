@@ -1,28 +1,25 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BrandMark } from "@/components/layout/BrandMark";
 
 export function BrandLogo() {
   return (
     <Link
       href="/"
-      className="group flex items-center gap-3 transition-opacity hover:opacity-95"
+      className="group flex items-center transition-opacity hover:opacity-95"
       aria-label="ADP Softech - Home"
     >
-      {/* Brand Icon Mark in Exact Blue-Teal Palette */}
-      <BrandMark className="h-10 w-10 rounded-xl p-1.5 shadow-md" />
-
-      <div className="flex flex-col">
-        <span className="text-xl font-extrabold tracking-tight text-[#152B38] leading-tight">
-          ADP <span className="font-bold text-[oklch(39.8%_0.07_227.392)]">Softech</span>
-        </span>
-        <span className="text-[10px] font-semibold tracking-wider text-[#17647B]">
-          Innovate • Hire • Grow
-        </span>
-      </div>
+      <Image
+        src="/images/logo.png"
+        alt="ADP Softech - Advanced Digital Placement"
+        width={1480}
+        height={520}
+        priority
+        className="h-12 w-auto sm:h-14"
+      />
     </Link>
   );
 }

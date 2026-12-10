@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 
 export function SiteFooter() {
@@ -10,44 +11,14 @@ export function SiteFooter() {
           {/* Brand & Purpose Column */}
           <div className="lg:col-span-4 flex flex-col justify-between">
             <div>
-              {/* White Logo Container */}
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#14B8C4] to-[oklch(39.8%_0.07_227.392)] p-1.5 shadow-sm">
-                  <svg
-                    viewBox="0 0 32 32"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-full w-full"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M6 24L16 6L26 24"
-                      stroke="white"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M10 18H22"
-                      stroke="#14B8C4"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d="M16 6L20 18H12L16 6Z"
-                      fill="#DCEFF5"
-                      fillOpacity="0.4"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <span className="text-xl font-extrabold tracking-tight text-white block">
-                    ADP <span className="text-[#14B8C4]">Softech</span>
-                  </span>
-                  <span className="text-[10px] font-semibold tracking-wider text-[#DCEFF5]/80 block">
-                    Innovate • Hire • Grow
-                  </span>
-                </div>
+              <div className="inline-block rounded-xl bg-white px-4 py-2 shadow-sm">
+                <Image
+                  src="/images/logo.png"
+                  alt="ADP Softech - Advanced Digital Placement"
+                  width={1480}
+                  height={520}
+                  className="h-14 w-auto"
+                />
               </div>
 
               <p className="mt-4 text-xs sm:text-sm text-[#DCEFF5]/80 leading-relaxed max-w-xs">

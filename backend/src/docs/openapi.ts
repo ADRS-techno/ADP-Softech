@@ -92,6 +92,13 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/auth/logout": {
+      post: {
+        tags: ["Auth"],
+        summary: "Clear the session cookie",
+        responses: { "200": { description: "Logged out" } },
+      },
+    },
     "/api/auth/me": {
       get: {
         tags: ["Authentication"],

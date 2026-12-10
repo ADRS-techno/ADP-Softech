@@ -1,5 +1,6 @@
 import express, { Application } from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env";
@@ -16,6 +17,7 @@ import applicationStatusHistoryRoutes from "./routes/applicationStatusHistory.ro
 import dashboardRoutes from "./routes/dashboard.routes";
 import resumeRoutes from "./routes/resume.routes";
 import errorMiddleware from "./middleware/error.middleware";
+import { csrfProtection } from "./middleware/csrf.middleware";
 import reportsRoutes from "./routes/reports.routes";
 import roleRoutes from "./routes/role.routes";
 import systemSettingRoutes from "./routes/systemSetting.routes";
@@ -49,6 +51,10 @@ app.use(cors({
   },
   credentials: true
 }));
+
+// Cookies and cross-site request protection
+app.use(cookieParser());
+app.use(csrfProtection);
 
 // Body parsing
 // The JD parse endpoint accepts large pasted job descriptions, so it gets a

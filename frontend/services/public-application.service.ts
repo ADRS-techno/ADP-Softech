@@ -42,7 +42,6 @@ export async function createPublicCandidate(
   const response = await apiRequest<CandidateCreationResponse>("/candidates", {
     method: "POST",
     body: candidate,
-    token: null,
   });
   return response.candidate.id;
 }
@@ -54,7 +53,6 @@ export async function requestApplicationVerification(
   await apiRequest("/applications/verification", {
     method: "POST",
     body: { candidateId, jobId },
-    token: null,
   });
 }
 
@@ -76,7 +74,6 @@ export async function submitPublicApplication(input: {
   const response = await apiUpload<ApplicationSubmissionResponse>(
     "/applications",
     body,
-    null,
   );
   return {
     ...response.application,
