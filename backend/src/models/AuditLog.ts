@@ -8,7 +8,10 @@ export type AuditAction =
   | "LOGOUT"
   | "STATUS_CHANGE"
   | "UPLOAD"
-  | "DOWNLOAD";
+  | "DOWNLOAD"
+  | "CONVERT"
+  | "BULK_PARSE"
+  | "GOOGLE_SHEETS_IMPORT";
 
 export type AuditModule =
   | "AUTH"
@@ -16,6 +19,7 @@ export type AuditModule =
   | "ROLE"
   | "CLIENT"
   | "JOB"
+  | "JOB_DESCRIPTION"
   | "CANDIDATE"
   | "APPLICATION"
   | "RESUME"

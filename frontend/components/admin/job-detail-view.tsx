@@ -7,6 +7,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useAsyncData } from "@/hooks/use-async-data";
 import {
+  formatExperience,
   jobClientName,
   jobStatusLabel,
   userName,
@@ -84,7 +85,7 @@ function JobDetails({ job }: { job: ApiJob }) {
     ["Location", job.location],
     ["Work mode", workModeLabel(job.workMode)],
     ["Engagement type", job.engagementType.replaceAll("_", " ")],
-    ["Experience", `${job.minExperience}–${job.maxExperience} years`],
+    ["Experience", formatExperience(job.minExperience, job.maxExperience)],
     ["Number of positions", String(job.positions)],
     ["Application deadline", displayDate(job.deadline)],
     ["Recruiter owner", userName(job.recruiterOwner)],

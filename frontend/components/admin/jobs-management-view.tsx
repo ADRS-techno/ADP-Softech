@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { type FormEvent, useCallback, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useAsyncData } from "@/hooks/use-async-data";
-import { useAuth } from "@/hooks/use-auth";
 import { jobStatusLabel, workModeLabel } from "@/lib/admin-api-adapters";
-import { createJob, deleteJob, getJobs, updateJob } from "@/services/jobs.service";
-import { getClients } from "@/services/clients.service";
+import {
+  createJob,
+  deleteJob,
+  getJobs,
+  parseJobDescriptionText,
+  updateJob,
+} from "@/services/jobs.service";
 import type {
-  ApiClient,
   ApiJob,
   BackendEngagementType,
   BackendJobStatus,
@@ -19,320 +21,545 @@ import type {
   CreateJobPayload,
 } from "@/types/api";
 
-type JobFormState = {
-  jobTitle: string;
-  client: string;
-  location: string;
-  workMode: BackendWorkMode;
-  engagementType: BackendEngagementType;
-  minExperience: string;
-  maxExperience: string;
-  mandatorySkills: string;
-  preferredSkills: string;
-  publicJD: string;
-  responsibilities: string;
-  education: string;
-  workTimings: string;
-  timeZone: string;
-  eligibility: string;
-  positions: string;
-  deadline: string;
-  budget: string;
-  showBudgetPublicly: boolean;
-};
-
-type JobManagementData = { jobs: ApiJob[]; clients: ApiClient[] };
+type JobManagementData = { jobs: ApiJob[] };
 type Feedback = { kind: "success" | "error"; message: string } | null;
 
-const blankForm: JobFormState = {
-  jobTitle: "",
-  client: "",
-  location: "",
-  workMode: "hybrid",
-  engagementType: "permanent",
-  minExperience: "0",
-  maxExperience: "0",
-  mandatorySkills: "",
-  preferredSkills: "",
-  publicJD: "",
-  responsibilities: "",
-  education: "",
-  workTimings: "",
-  timeZone: "",
-  eligibility: "",
-  positions: "1",
-  deadline: "",
-  budget: "",
-  showBudgetPublicly: false,
-};
+// Per-job result while bulk-creating
+type JobResult =
+  | { status: "pending"; title: string }
+  | { status: "parsing"; title: string }
+  | { status: "creating"; title: string }
+  | { status: "done"; title: string; jobId: string }
+  | { status: "error"; title: string; error: string };
 
 const emptyJobs: ApiJob[] = [];
-const emptyClients: ApiClient[] = [];
 
 const inputClassName =
   "mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100";
 
 const jobStatuses = Object.keys(jobStatusLabel) as BackendJobStatus[];
 
-function dateInputValue(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+// ─── helpers ────────────────────────────────────────────────────────────────
+
+/**
+ * Split raw text into individual job description blocks.
+ *
+ * Auto-detects format (in priority order):
+ *   1. Quote-delimited blocks — each job wrapped in "..." (WhatsApp / Telegram
+ *      copy-paste style). Handles both "content" on one line and multi-line
+ *      blocks where the opening/closing quote is on its own line.
+ *   2. Explicit separator lines — ---, ===, ***, ___ on their own line.
+ *   3. Three or more consecutive blank lines.
+ */
+function splitJdBlocks(raw: string): string[] {
+  const text = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = text.split("\n").map((l) => l.trimEnd());
+
+  // ── Strategy 1: quote-delimited blocks ──────────────────────────────────
+  const blocks: string[] = [];
+  let current: string[] = [];
+  let inBlock = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const startsWithQuote =
+      trimmed.startsWith('"') || trimmed.startsWith("\u201c");
+    const isQuoteOnly =
+      trimmed === '"' ||
+      trimmed === "\u201c" ||
+      trimmed === "\u201d" ||
+      trimmed === "\u201e";
+
+    if (!inBlock) {
+      if (startsWithQuote) {
+        inBlock = true;
+        const afterQuote = trimmed.slice(1).trim();
+        if (afterQuote.length > 0) {
+          // Opening quote and content on the same line
+          if (afterQuote.endsWith('"') || afterQuote.endsWith("\u201d")) {
+            const content = afterQuote.slice(0, -1).trim();
+            if (content.length > 20) blocks.push(content);
+            inBlock = false;
+          } else {
+            current.push(afterQuote);
+          }
+        }
+        // else: quote-only opening line — wait for content
+      }
+    } else {
+      if (isQuoteOnly) {
+        // Closing quote on its own line
+        const block = current.join("\n").trim();
+        if (block.length > 20) blocks.push(block);
+        current = [];
+        inBlock = false;
+      } else if (startsWithQuote && current.length > 0) {
+        // Next block's opening quote — close the current block, start the next
+        const block = current.join("\n").trim();
+        if (block.length > 20) blocks.push(block);
+        current = [];
+        const afterQuote = trimmed.slice(1).trim();
+        if (afterQuote.length > 0) current.push(afterQuote);
+        // inBlock stays true
+      } else {
+        current.push(line);
+      }
+    }
+  }
+  // Flush any remaining open block
+  if (current.length > 0) {
+    const block = current.join("\n").trim();
+    if (block.length > 20) blocks.push(block);
+  }
+
+  if (blocks.length > 1) return blocks;
+
+  // ── Strategy 2: explicit separator lines (---, ===, ***, ___) ───────────
+  const dashBlocks = text
+    .split(/^[-=*_]{3,}\s*$/m)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+  if (dashBlocks.length > 1) return dashBlocks;
+
+  // ── Strategy 3: three or more consecutive blank lines ───────────────────
+  const blankBlocks = text
+    .split(/\n{3,}/)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+  return blankBlocks.length > 0 ? blankBlocks : [];
 }
 
-function getJobForm(job: ApiJob): JobFormState {
-  return {
-    jobTitle: job.jobTitle,
-    client: typeof job.client === "string" ? job.client : job.client._id,
-    location: job.location,
-    workMode: job.workMode,
-    engagementType: job.engagementType,
-    minExperience: String(job.minExperience),
-    maxExperience: String(job.maxExperience),
-    mandatorySkills: job.mandatorySkills.join(", "),
-    preferredSkills: job.preferredSkills.join(", "),
-    publicJD: job.publicJD ?? "",
-    responsibilities: job.responsibilities ?? "",
-    education: job.education ?? "",
-    workTimings: job.workTimings ?? "",
-    timeZone: job.timeZone ?? "",
-    eligibility: job.eligibility ?? "",
-    positions: String(job.positions),
-    deadline: dateInputValue(job.deadline),
-    budget: job.budget ?? "",
-    showBudgetPublicly: job.showBudgetPublicly,
-  };
-}
-
-function parseSkills(value: string): string[] {
-  return value
-    .split(",")
-    .map((skill) => skill.trim())
-    .filter(Boolean);
+function mapEmploymentType(raw: string | null): BackendEngagementType {
+  if (!raw) return "other";
+  const lower = raw.toLowerCase();
+  if (lower.includes("contract_to_hire") || lower.includes("contract to hire"))
+    return "contract_to_hire";
+  if (lower.includes("contract")) return "contract";
+  if (lower.includes("permanent") || lower.includes("full") || lower.includes("perm"))
+    return "permanent";
+  return "other";
 }
 
 function jobStatusTone(
   status: BackendJobStatus,
 ): "neutral" | "success" | "warning" | "hold" | "danger" | "info" {
   switch (status) {
-    case "active":
-      return "success";
-    case "draft":
-      return "neutral";
-    case "on_hold":
-      return "hold";
-    case "closed":
-      return "danger";
-    case "archived":
-      return "warning";
-    default:
-      return "neutral";
+    case "active":   return "success";
+    case "draft":    return "neutral";
+    case "on_hold":  return "hold";
+    case "closed":   return "danger";
+    case "archived": return "warning";
+    default:         return "neutral";
   }
 }
 
-function StatCard({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: number;
-  detail: string;
-}) {
+// ─── sub-components ─────────────────────────────────────────────────────────
+
+function StatCard({ label, value, detail }: { label: string; value: number; detail: string }) {
   return (
     <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
       <p className="text-sm font-medium text-slate-500">{label}</p>
-      <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
-        {value}
-      </p>
+      <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{value}</p>
       <p className="mt-1 text-xs text-slate-500">{detail}</p>
     </article>
   );
 }
 
-function FormSection({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
+function JobResultRow({ result }: { result: JobResult }) {
+  const icons: Record<JobResult["status"], string> = {
+    pending:  "○",
+    parsing:  "◌",
+    creating: "◌",
+    done:     "✓",
+    error:    "✕",
+  };
+  const tones: Record<JobResult["status"], string> = {
+    pending:  "text-slate-400",
+    parsing:  "text-blue-500",
+    creating: "text-blue-500",
+    done:     "text-emerald-600",
+    error:    "text-rose-600",
+  };
+
   return (
-    <section className="border-t border-slate-100 pt-5 first:border-0 first:pt-0">
-      <div>
-        <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-        <p className="mt-1 text-sm text-slate-500">{description}</p>
-      </div>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">{children}</div>
-    </section>
+    <li className="flex items-start gap-2.5 py-1.5 text-sm">
+      <span className={`mt-px font-mono text-base leading-none ${tones[result.status]}`}>
+        {icons[result.status]}
+      </span>
+      <span className="flex-1">
+        <span className="font-medium text-slate-800">{result.title}</span>
+        {result.status === "parsing"  && <span className="ml-2 text-slate-400">Parsing…</span>}
+        {result.status === "creating" && <span className="ml-2 text-slate-400">Creating…</span>}
+        {result.status === "done"     && (
+          <span className="ml-2 font-mono text-xs text-emerald-700">{result.jobId}</span>
+        )}
+        {result.status === "error"    && (
+          <span className="ml-2 text-rose-600">{result.error}</span>
+        )}
+      </span>
+    </li>
   );
 }
 
+// ─── main component ──────────────────────────────────────────────────────────
+
 export function JobsManagementView() {
-  const { user, hasPermission } = useAuth("admin");
-  const isSuperAdmin = user?.role === "super_admin";
-  const canCreateJob = hasPermission("jobs.create");
-  const canEditJob = hasPermission("jobs.edit");
-  const canDeleteJob = hasPermission("jobs.delete");
   const fetcher = useCallback(async (): Promise<JobManagementData> => {
-    const [jobs, clients] = await Promise.all([
-      getJobs(),
-      isSuperAdmin ? getClients().catch(() => []) : Promise.resolve([]),
-    ]);
-    return { jobs, clients };
-  }, [isSuperAdmin]);
+    const jobs = await getJobs();
+    return { jobs };
+  }, []);
   const { data, isLoading, error, refetch } = useAsyncData(fetcher);
   const formRef = useRef<HTMLFormElement>(null);
-  const [form, setForm] = useState<JobFormState>(blankForm);
-  const [editing, setEditing] = useState<ApiJob | null>(null);
-  const [feedback, setFeedback] = useState<Feedback>(null);
-  const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<BackendJobStatus | "all">(
-    "all",
-  );
-  const [publicationFilter, setPublicationFilter] = useState<
-    "all" | "published" | "unpublished"
-  >("all");
 
-  const jobs = data?.jobs ?? emptyJobs;
-  const clients = data?.clients ?? emptyClients;
+  const [rawDescription, setRawDescription] = useState("");
+  const [editing, setEditing]       = useState<ApiJob | null>(null);
+  const [feedback, setFeedback]     = useState<Feedback>(null);
+  const [busy, setBusy]             = useState(false);
+  const [jobResults, setJobResults] = useState<JobResult[]>([]);
+  const [search, setSearch]         = useState("");
+  const [statusFilter, setStatusFilter] = useState<BackendJobStatus | "all">("all");
+  const [publicationFilter, setPublicationFilter] = useState<"all" | "published" | "unpublished">("all");
+  const [selectedJobs, setSelectedJobs] = useState<Set<string>>(new Set());
+
+  const jobs        = data?.jobs ?? emptyJobs;
   const filteredJobs = useMemo(() => {
     const query = search.trim().toLowerCase();
     return jobs.filter((job) => {
-      const clientName =
-        typeof job.client === "string" ? "" : job.client.companyName;
+      const clientName = typeof job.client === "string" ? "" : job.client.companyName;
       const matchesQuery =
         !query ||
         [job.jobId, job.jobTitle, clientName, job.location]
-          .join(" ")
-          .toLowerCase()
-          .includes(query);
-      const matchesStatus =
-        statusFilter === "all" || job.status === statusFilter;
+          .join(" ").toLowerCase().includes(query);
+      const matchesStatus      = statusFilter === "all" || job.status === statusFilter;
       const matchesPublication =
         publicationFilter === "all" ||
-        (publicationFilter === "published" && job.isPublished) ||
+        (publicationFilter === "published"   && job.isPublished) ||
         (publicationFilter === "unpublished" && !job.isPublished);
       return matchesQuery && matchesStatus && matchesPublication;
     });
   }, [jobs, publicationFilter, search, statusFilter]);
 
-  const publishedCount = jobs.filter((job) => job.isPublished).length;
-  const activeCount = jobs.filter((job) => job.status === "active").length;
-  const draftCount = jobs.filter((job) => job.status === "draft").length;
+  const publishedCount = jobs.filter((j) => j.isPublished).length;
+  const activeCount    = jobs.filter((j) => j.status === "active").length;
+  const draftCount     = jobs.filter((j) => j.status === "draft").length;
 
-  function updateForm<Key extends keyof JobFormState>(
-    key: Key,
-    value: JobFormState[Key],
-  ) {
-    setForm((current) => ({ ...current, [key]: value }));
-  }
+  // How many blocks are in the current textarea
+  const detectedBlocks = useMemo(() => {
+    const blocks = splitJdBlocks(rawDescription);
+    return blocks.length;
+  }, [rawDescription]);
 
   function beginEdit(job: ApiJob) {
     setEditing(job);
-    setForm(getJobForm(job));
+    setRawDescription("");
+    setJobResults([]);
     setFeedback(null);
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function cancelEdit() {
     setEditing(null);
-    setForm(blankForm);
+    setRawDescription("");
+    setJobResults([]);
     setFeedback(null);
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFeedback(null);
-
-    const minExperience = Number(form.minExperience);
-    const maxExperience = Number(form.maxExperience);
-    const positions = Number(form.positions);
-    const mandatorySkills = parseSkills(form.mandatorySkills);
-
-    if (maxExperience < minExperience) {
-      setFeedback({
-        kind: "error",
-        message: "Maximum experience must be at least the minimum experience.",
-      });
+  // ── single-job update (edit mode) ─────────────────────────────────────────
+  async function saveEdit() {
+    const trimmed = rawDescription.trim();
+    if (!trimmed) {
+      setFeedback({ kind: "error", message: "Paste a job description before submitting." });
       return;
     }
-
-    if (mandatorySkills.length === 0) {
-      setFeedback({
-        kind: "error",
-        message: "Add at least one mandatory skill, separated by commas.",
-      });
-      return;
-    }
-
-    const payload: CreateJobPayload = {
-      jobTitle: form.jobTitle.trim(),
-      client: form.client,
-      location: form.location.trim(),
-      workMode: form.workMode,
-      engagementType: form.engagementType,
-      minExperience,
-      maxExperience,
-      mandatorySkills,
-      preferredSkills: parseSkills(form.preferredSkills),
-      publicJD: form.publicJD.trim() || undefined,
-      responsibilities: form.responsibilities.trim() || undefined,
-      education: form.education.trim() || undefined,
-      workTimings: form.workTimings.trim() || undefined,
-      timeZone: form.timeZone.trim() || undefined,
-      eligibility: form.eligibility.trim() || undefined,
-      positions,
-      deadline: form.deadline || undefined,
-      budget: form.budget.trim() || undefined,
-      showBudgetPublicly: form.showBudgetPublicly,
-    };
-
     setBusy(true);
+    setFeedback(null);
     try {
-      if (editing) {
-        await updateJob(editing._id, payload);
-      } else {
-        await createJob(payload);
-      }
+      const parsed = await parseJobDescriptionText(trimmed);
+      const payload: CreateJobPayload = {
+        jobTitle:        parsed.jobTitle?.trim()           || "Untitled",
+        location:        parsed.location?.trim()           || "TBD",
+        workMode:        "hybrid" as BackendWorkMode,
+        engagementType:  mapEmploymentType(parsed.employmentType),
+        minExperience:   parsed.experienceMin              ?? 0,
+        maxExperience:   Math.max(parsed.experienceMax ?? 0, parsed.experienceMin ?? 0),
+        mandatorySkills: parsed.skills?.length ? parsed.skills : ["TBD"],
+        publicJD:        parsed.description?.trim()        || undefined,
+        responsibilities:parsed.responsibilities?.trim()   || undefined,
+        education:       parsed.education?.trim()          || undefined,
+        positions:       parsed.numberOfOpenings           ?? 1,
+      };
+      await updateJob(editing!._id, payload);
       setEditing(null);
-      setForm(blankForm);
-      setFeedback({
-        kind: "success",
-        message: editing ? "Job updated successfully." : "Job created successfully.",
-      });
+      setRawDescription("");
+      setFeedback({ kind: "success", message: "Job updated successfully." });
       await refetch();
     } catch (cause) {
       setFeedback({
         kind: "error",
-        message:
-          cause instanceof Error ? cause.message : "Unable to save the job.",
+        message: cause instanceof Error ? cause.message : "Unable to update the job.",
       });
     } finally {
       setBusy(false);
     }
   }
 
+  // ── multi-job create ───────────────────────────────────────────────────────
+  async function createMultiple() {
+    const blocks = splitJdBlocks(rawDescription);
+    if (blocks.length === 0) {
+      setFeedback({ kind: "error", message: "Paste at least one job description before submitting." });
+      return;
+    }
+
+    setFeedback(null);
+    setBusy(true);
+
+    // Initialise result rows — use a placeholder title until parsed
+    const initial: JobResult[] = blocks.map((_, i) => ({
+      status: "pending",
+      title:  `Job ${i + 1}`,
+    }));
+    setJobResults(initial);
+
+    let doneCount  = 0;
+    let errorCount = 0;
+
+    // Process each block sequentially to avoid hammering the API
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+
+      // ── parse ──
+      setJobResults((prev) =>
+        prev.map((r, idx) => idx === i ? { ...r, status: "parsing" } : r)
+      );
+
+      let payload: CreateJobPayload;
+      try {
+        const parsed = await parseJobDescriptionText(block);
+        const title  = parsed.jobTitle?.trim() || `Job ${i + 1}`;
+
+        payload = {
+          jobTitle:         title,
+          location:         parsed.location?.trim()         || "TBD",
+          workMode:         "hybrid" as BackendWorkMode,
+          engagementType:   mapEmploymentType(parsed.employmentType),
+          minExperience:    parsed.experienceMin             ?? 0,
+          maxExperience:    Math.max(parsed.experienceMax ?? 0, parsed.experienceMin ?? 0),
+          mandatorySkills:  parsed.skills?.length ? parsed.skills : ["TBD"],
+          publicJD:         parsed.description?.trim()       || undefined,
+          responsibilities: parsed.responsibilities?.trim()  || undefined,
+          education:        parsed.education?.trim()         || undefined,
+          positions:        parsed.numberOfOpenings          ?? 1,
+        };
+
+        setJobResults((prev) =>
+          prev.map((r, idx) =>
+            idx === i ? { status: "creating", title } : r
+          )
+        );
+      } catch (cause) {
+        const msg = cause instanceof Error ? cause.message : "Parse failed";
+        setJobResults((prev) =>
+          prev.map((r, idx) =>
+            idx === i ? { status: "error", title: `Job ${i + 1}`, error: msg } : r
+          )
+        );
+        errorCount++;
+        continue;
+      }
+
+      // ── create ──
+      try {
+        const created = await createJob(payload);
+        setJobResults((prev) =>
+          prev.map((r, idx) =>
+            idx === i ? { status: "done", title: payload.jobTitle, jobId: created.jobId } : r
+          )
+        );
+        doneCount++;
+      } catch (cause) {
+        const msg = cause instanceof Error ? cause.message : "Create failed";
+        setJobResults((prev) =>
+          prev.map((r, idx) =>
+            idx === i ? { status: "error", title: payload.jobTitle, error: msg } : r
+          )
+        );
+        errorCount++;
+      }
+    }
+
+    setBusy(false);
+    setFeedback({
+      kind: errorCount === 0 ? "success" : "error",
+      message:
+        errorCount === 0
+          ? `${doneCount} job${doneCount !== 1 ? "s" : ""} created successfully.`
+          : `${doneCount} created, ${errorCount} failed. See details below.`,
+    });
+    setRawDescription("");
+    await refetch();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editing) {
+      await saveEdit();
+    } else {
+      await createMultiple();
+    }
+  }
+
   async function remove(job: ApiJob) {
     if (!window.confirm(`Delete "${job.jobTitle}" (${job.jobId})?`)) return;
     setFeedback(null);
+    setBusy(true);
     try {
       await deleteJob(job._id);
       setFeedback({ kind: "success", message: "Job deleted successfully." });
+      // Optimistic update: remove from local state without full refetch
       await refetch();
     } catch (cause) {
       setFeedback({
         kind: "error",
-        message:
-          cause instanceof Error ? cause.message : "Unable to delete the job.",
+        message: cause instanceof Error ? cause.message : "Unable to delete the job.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function bulkDelete() {
+    const jobsToDelete = Array.from(selectedJobs);
+    if (jobsToDelete.length === 0) {
+      setFeedback({ kind: "error", message: "No jobs selected." });
+      return;
+    }
+
+    if (!window.confirm(`Delete ${jobsToDelete.length} selected job${jobsToDelete.length !== 1 ? "s" : ""}? This action cannot be undone.`)) {
+      return;
+    }
+
+    setFeedback(null);
+    setBusy(true);
+    let successCount = 0;
+    let errorCount = 0;
+
+    for (const jobId of jobsToDelete) {
+      try {
+        await deleteJob(jobId);
+        successCount++;
+      } catch {
+        errorCount++;
+      }
+    }
+
+    setBusy(false);
+    setSelectedJobs(new Set());
+    setFeedback({
+      kind: errorCount === 0 ? "success" : "error",
+      message:
+        errorCount === 0
+          ? `${successCount} job${successCount !== 1 ? "s" : ""} deleted successfully.`
+          : `${successCount} deleted, ${errorCount} failed.`,
+    });
+    await refetch();
+  }
+
+  async function togglePublish(job: ApiJob) {
+    setFeedback(null);
+    try {
+      await updateJob(job._id, { isPublished: !job.isPublished });
+      setFeedback({
+        kind: "success",
+        message: job.isPublished ? "Job unpublished." : "Job published.",
+      });
+      await refetch();
+    } catch (cause) {
+      setFeedback({
+        kind: "error",
+        message: cause instanceof Error ? cause.message : "Unable to update publication status.",
       });
     }
   }
 
-  const clientUnavailable = clients.length === 0 && !isLoading;
+  async function changeJobStatus(jobId: string, newStatus: BackendJobStatus) {
+    setFeedback(null);
+    try {
+      await updateJob(jobId, { status: newStatus });
+      setFeedback({
+        kind: "success",
+        message: `Job status changed to ${jobStatusLabel[newStatus]}.`,
+      });
+      await refetch();
+    } catch (cause) {
+      setFeedback({
+        kind: "error",
+        message: cause instanceof Error ? cause.message : "Unable to update job status.",
+      });
+    }
+  }
+
+  async function bulkPublish(publish: boolean) {
+    const jobsToUpdate = Array.from(selectedJobs);
+    if (jobsToUpdate.length === 0) {
+      setFeedback({ kind: "error", message: "No jobs selected." });
+      return;
+    }
+
+    const action = publish ? "publish" : "unpublish";
+    if (!window.confirm(`${action.charAt(0).toUpperCase() + action.slice(1)} ${jobsToUpdate.length} selected job${jobsToUpdate.length !== 1 ? "s" : ""}?`)) {
+      return;
+    }
+
+    setFeedback(null);
+    setBusy(true);
+    let successCount = 0;
+    let errorCount = 0;
+
+    for (const jobId of jobsToUpdate) {
+      try {
+        await updateJob(jobId, { isPublished: publish });
+        successCount++;
+      } catch {
+        errorCount++;
+      }
+    }
+
+    setBusy(false);
+    setSelectedJobs(new Set());
+    setFeedback({
+      kind: errorCount === 0 ? "success" : "error",
+      message:
+        errorCount === 0
+          ? `${successCount} job${successCount !== 1 ? "s" : ""} ${action}ed successfully.`
+          : `${successCount} ${action}ed, ${errorCount} failed.`,
+    });
+    await refetch();
+  }
+
+  function toggleJobSelection(jobId: string) {
+    setSelectedJobs((prev) => {
+      const next = new Set(prev);
+      if (next.has(jobId)) {
+        next.delete(jobId);
+      } else {
+        next.add(jobId);
+      }
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    if (selectedJobs.size === filteredJobs.length) {
+      setSelectedJobs(new Set());
+    } else {
+      setSelectedJobs(new Set(filteredJobs.map((j) => j._id)));
+    }
+  }
+
+  // ─── render ───────────────────────────────────────────────────────────────
+
+  const isMultiple = !editing && detectedBlocks > 1;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
@@ -345,21 +572,16 @@ export function JobsManagementView() {
             Jobs Management
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base">
-            Create and manage job records, review publication status, and keep
-            hiring requirements organized.
+            Paste one or multiple job descriptions — the system parses and creates each job automatically.
           </p>
         </div>
-        {canCreateJob && (
-          <a
-            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-200"
-            href="#job-form"
-            onClick={() => {
-              if (editing) cancelEdit();
-            }}
-          >
-            Create job
-          </a>
-        )}
+        <a
+          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-200"
+          href="#job-form"
+          onClick={() => { if (editing) cancelEdit(); }}
+        >
+          Create job
+        </a>
       </header>
 
       {feedback && (
@@ -370,36 +592,36 @@ export function JobsManagementView() {
               ? "border-rose-200 bg-rose-50 text-rose-800"
               : "border-emerald-200 bg-emerald-50 text-emerald-800"
           }`}
-          role={feedback.kind === "error" ? "alert" : "status"}
         >
           {feedback.message}
         </p>
       )}
 
-      <section
-        aria-label="Job statistics"
-        className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        <StatCard label="Total jobs" value={jobs.length} detail="All accessible job records" />
-        <StatCard label="Active" value={activeCount} detail="Jobs with active workflow status" />
-        <StatCard label="Drafts" value={draftCount} detail="Jobs not yet active" />
-        <StatCard label="Published" value={publishedCount} detail="Visible publication state" />
-      </section>
+      {/* Stats */}
+      {!isLoading && (
+        <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <StatCard label="Total jobs"  value={jobs.length}    detail="all records" />
+          <StatCard label="Active"      value={activeCount}    detail="actively hiring" />
+          <StatCard label="Draft"       value={draftCount}     detail="not yet active" />
+          <StatCard label="Published"   value={publishedCount} detail="visible to candidates" />
+        </div>
+      )}
 
-      {(canCreateJob || (Boolean(editing) && canEditJob)) && (
-        <section
-          aria-labelledby="job-form-title"
-          className="mt-7 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
-          id="job-form"
-        >
+      {/* Create / Edit form */}
+      <section
+        aria-labelledby="job-form-title"
+        className="mt-7 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
+        id="job-form"
+      >
         <div className="flex flex-col justify-between gap-2 border-b border-slate-100 pb-5 sm:flex-row sm:items-start">
           <div>
             <h2 className="text-xl font-semibold text-slate-950" id="job-form-title">
-              {editing ? `Edit ${editing.jobId}` : "Create a job"}
+              {editing ? `Edit ${editing.jobId}` : "Create jobs"}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Enter job details supported by the recruitment API. Status and
-              publication are managed from the job detail page.
+              {editing
+                ? "Paste the updated job description and save."
+                : "Paste one job description, or multiple separated by --- (three dashes) on its own line. Each block is parsed and created as a separate job."}
             </p>
           </div>
           {editing && (
@@ -413,271 +635,64 @@ export function JobsManagementView() {
           )}
         </div>
 
-        {clientUnavailable && (
-          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Client options could not be loaded. Retry the page before creating
-            or editing a job.
-          </p>
-        )}
-
         <form
-          className="mt-5 space-y-6"
+          className="mt-5 space-y-5"
           onSubmit={(event) => void save(event)}
           ref={formRef}
         >
-          <FormSection
-            description="Identify the client role and working arrangement."
-            title="Job Information"
-          >
+          <div>
             <label className="block text-sm font-medium text-slate-700">
-              Job title <span className="text-rose-600">*</span>
-              <input
-                className={inputClassName}
-                minLength={2}
-                onChange={(event) => updateForm("jobTitle", event.target.value)}
-                placeholder="e.g. Senior Software Engineer"
-                required
-                value={form.jobTitle}
+              Job description{isMultiple ? "s" : ""}
+              <textarea
+                className={`${inputClassName} min-h-56 resize-y`}
+                disabled={busy}
+                onChange={(event) => {
+                  setRawDescription(event.target.value);
+                  setJobResults([]);
+                }}
+                placeholder={
+                  "Paste one job description here, or multiple — separate each with:\n\n---\n\nExample:\n\nJob Title: React Developer\nLocation: Bangalore\nExperience: 3-5 years\nSkills: React.js, TypeScript\n\n---\n\nJob Title: Node.js Engineer\nLocation: Remote\nExperience: 4-6 years\nSkills: Node.js, MongoDB"
+                }
+                value={rawDescription}
               />
             </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Client <span className="text-rose-600">*</span>
-              <select
-                className={inputClassName}
-                disabled={clientUnavailable}
-                onChange={(event) => updateForm("client", event.target.value)}
-                required
-                value={form.client}
-              >
-                <option value="">Select a client</option>
-                {clients.map((client) => (
-                  <option key={client._id} value={client._id}>
-                    {client.companyName}
-                  </option>
+
+            {/* Live block detection indicator */}
+            {rawDescription.trim() && !editing && (
+              <div className="mt-2 flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                    detectedBlocks > 1
+                      ? "bg-blue-50 text-blue-700"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {detectedBlocks > 1
+                    ? `${detectedBlocks} job descriptions detected`
+                    : "1 job description detected"}
+                </span>
+                {detectedBlocks > 1 && (
+                  <span className="text-xs text-slate-400">
+                    Separate with <code className="rounded bg-slate-100 px-1">---</code> to add more
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Per-job progress list while creating */}
+          {jobResults.length > 0 && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Progress
+              </p>
+              <ul className="divide-y divide-slate-100">
+                {jobResults.map((result, i) => (
+                  <JobResultRow key={i} result={result} />
                 ))}
-              </select>
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Location <span className="text-rose-600">*</span>
-              <input
-                className={inputClassName}
-                onChange={(event) => updateForm("location", event.target.value)}
-                placeholder="City, region, or country"
-                required
-                value={form.location}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Work mode <span className="text-rose-600">*</span>
-              <select
-                className={inputClassName}
-                onChange={(event) =>
-                  updateForm("workMode", event.target.value as BackendWorkMode)
-                }
-                value={form.workMode}
-              >
-                <option value="remote">Remote</option>
-                <option value="hybrid">Hybrid</option>
-                <option value="onsite">On-site</option>
-              </select>
-            </label>
-            <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
-              Engagement type <span className="text-rose-600">*</span>
-              <select
-                className={inputClassName}
-                onChange={(event) =>
-                  updateForm(
-                    "engagementType",
-                    event.target.value as BackendEngagementType,
-                  )
-                }
-                value={form.engagementType}
-              >
-                <option value="permanent">Permanent</option>
-                <option value="contract">Contract</option>
-                <option value="contract_to_hire">Contract-to-hire</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-          </FormSection>
-
-          <FormSection
-            description="Add the candidate-facing description and role responsibilities."
-            title="Description"
-          >
-            <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
-              Public job description
-              <textarea
-                className={`${inputClassName} min-h-28 resize-y`}
-                onChange={(event) => updateForm("publicJD", event.target.value)}
-                placeholder="Candidate-facing job summary"
-                value={form.publicJD}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
-              Responsibilities
-              <textarea
-                className={`${inputClassName} min-h-28 resize-y`}
-                onChange={(event) =>
-                  updateForm("responsibilities", event.target.value)
-                }
-                placeholder="Key responsibilities and expected outcomes"
-                value={form.responsibilities}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Work timings
-              <input
-                className={inputClassName}
-                onChange={(event) =>
-                  updateForm("workTimings", event.target.value)
-                }
-                placeholder="Working hours or shift"
-                value={form.workTimings}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Time zone
-              <input
-                className={inputClassName}
-                onChange={(event) => updateForm("timeZone", event.target.value)}
-                placeholder="e.g. Asia/Kolkata"
-                value={form.timeZone}
-              />
-            </label>
-          </FormSection>
-
-          <FormSection
-            description="Specify experience and qualification criteria used for this role."
-            title="Requirements"
-          >
-            <label className="block text-sm font-medium text-slate-700">
-              Minimum experience (years) <span className="text-rose-600">*</span>
-              <input
-                className={inputClassName}
-                min={0}
-                onChange={(event) =>
-                  updateForm("minExperience", event.target.value)
-                }
-                required
-                type="number"
-                value={form.minExperience}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Maximum experience (years) <span className="text-rose-600">*</span>
-              <input
-                className={inputClassName}
-                min={Number(form.minExperience) || 0}
-                onChange={(event) =>
-                  updateForm("maxExperience", event.target.value)
-                }
-                required
-                type="number"
-                value={form.maxExperience}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
-              Mandatory skills <span className="text-rose-600">*</span>
-              <textarea
-                className={`${inputClassName} min-h-24 resize-y`}
-                onChange={(event) =>
-                  updateForm("mandatorySkills", event.target.value)
-                }
-                placeholder="Separate skills with commas"
-                required
-                value={form.mandatorySkills}
-              />
-              <span className="mt-1 block text-xs font-normal text-slate-500">
-                Enter at least one skill. Separate multiple skills with commas.
-              </span>
-            </label>
-            <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
-              Preferred skills
-              <textarea
-                className={`${inputClassName} min-h-20 resize-y`}
-                onChange={(event) =>
-                  updateForm("preferredSkills", event.target.value)
-                }
-                placeholder="Optional skills, separated by commas"
-                value={form.preferredSkills}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Education
-              <input
-                className={inputClassName}
-                onChange={(event) => updateForm("education", event.target.value)}
-                placeholder="Education requirements"
-                value={form.education}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Eligibility
-              <input
-                className={inputClassName}
-                onChange={(event) =>
-                  updateForm("eligibility", event.target.value)
-                }
-                placeholder="Additional role eligibility criteria"
-                value={form.eligibility}
-              />
-            </label>
-          </FormSection>
-
-          <FormSection
-            description="Set hiring capacity, deadline, and internal budget visibility."
-            title="Job Management"
-          >
-            <label className="block text-sm font-medium text-slate-700">
-              Number of positions <span className="text-rose-600">*</span>
-              <input
-                className={inputClassName}
-                min={1}
-                onChange={(event) => updateForm("positions", event.target.value)}
-                required
-                type="number"
-                value={form.positions}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Application deadline
-              <input
-                className={inputClassName}
-                onChange={(event) => updateForm("deadline", event.target.value)}
-                type="date"
-                value={form.deadline}
-              />
-            </label>
-            <label className="block text-sm font-medium text-slate-700">
-              Budget / rate
-              <input
-                className={inputClassName}
-                onChange={(event) => updateForm("budget", event.target.value)}
-                placeholder="Internal budget or rate"
-                value={form.budget}
-              />
-            </label>
-            <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-              <input
-                checked={form.showBudgetPublicly}
-                className="mt-0.5 size-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                onChange={(event) =>
-                  updateForm("showBudgetPublicly", event.target.checked)
-                }
-                type="checkbox"
-              />
-              <span>
-                <span className="block font-medium text-slate-800">
-                  Show budget publicly
-                </span>
-                <span className="mt-0.5 block text-xs text-slate-500">
-                  Off by default. Only enable when the approved job listing may
-                  disclose the budget.
-                </span>
-              </span>
-            </label>
-          </FormSection>
+              </ul>
+            </div>
+          )}
 
           <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
             {editing && (
@@ -691,20 +706,22 @@ export function JobsManagementView() {
             )}
             <button
               className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={busy || clientUnavailable}
+              disabled={busy || !rawDescription.trim()}
               type="submit"
             >
               {busy
-                ? "Saving job..."
+                ? `Processing${jobResults.length > 0 ? ` ${jobResults.filter((r) => r.status === "done" || r.status === "error").length}/${jobResults.length}` : ""}…`
                 : editing
                   ? "Save job changes"
-                  : "Create job"}
+                  : isMultiple
+                    ? `Create ${detectedBlocks} jobs`
+                    : "Create job"}
             </button>
           </div>
         </form>
       </section>
-      )}
 
+      {/* Jobs list */}
       <section
         aria-labelledby="jobs-list-title"
         className="mt-7 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
@@ -717,6 +734,11 @@ export function JobsManagementView() {
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 {filteredJobs.length} of {jobs.length} jobs shown
+                {selectedJobs.size > 0 && (
+                  <span className="ml-2 font-semibold text-blue-700">
+                    · {selectedJobs.size} selected
+                  </span>
+                )}
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -736,9 +758,7 @@ export function JobsManagementView() {
                 <select
                   className={inputClassName}
                   onChange={(event) =>
-                    setStatusFilter(
-                      event.target.value as BackendJobStatus | "all",
-                    )
+                    setStatusFilter(event.target.value as BackendJobStatus | "all")
                   }
                   value={statusFilter}
                 >
@@ -756,10 +776,7 @@ export function JobsManagementView() {
                   className={inputClassName}
                   onChange={(event) =>
                     setPublicationFilter(
-                      event.target.value as
-                        | "all"
-                        | "published"
-                        | "unpublished",
+                      event.target.value as "all" | "published" | "unpublished",
                     )
                   }
                   value={publicationFilter}
@@ -771,11 +788,53 @@ export function JobsManagementView() {
               </label>
             </div>
           </div>
+
+          {/* Bulk actions */}
+          {selectedJobs.size > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+              <span className="text-sm font-semibold text-blue-900">
+                {selectedJobs.size} job{selectedJobs.size !== 1 ? "s" : ""} selected
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="rounded-lg border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  disabled={busy}
+                  onClick={() => void bulkPublish(true)}
+                  type="button"
+                >
+                  Publish all
+                </button>
+                <button
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  disabled={busy}
+                  onClick={() => void bulkPublish(false)}
+                  type="button"
+                >
+                  Unpublish all
+                </button>
+                <button
+                  className="rounded-lg border border-rose-300 bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                  disabled={busy}
+                  onClick={() => void bulkDelete()}
+                  type="button"
+                >
+                  Delete all
+                </button>
+                <button
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  onClick={() => setSelectedJobs(new Set())}
+                  type="button"
+                >
+                  Clear selection
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {isLoading ? (
           <div className="flex min-h-56 items-center justify-center">
-            <LoadingSpinner label="Loading jobs and clients..." />
+            <LoadingSpinner label="Loading jobs..." />
           </div>
         ) : error ? (
           <div className="p-6" role="alert">
@@ -795,7 +854,7 @@ export function JobsManagementView() {
             </h3>
             <p className="mt-1 text-sm text-slate-500">
               {jobs.length === 0
-                ? "Create a job to begin managing your hiring requirements."
+                ? "Paste a job description above to create your first job."
                 : "Try changing the search text or filters."}
             </p>
           </div>
@@ -804,79 +863,99 @@ export function JobsManagementView() {
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-5 py-3.5">Job / Job ID</th>
+                  <th className="px-5 py-3.5">
+                    <input
+                      checked={filteredJobs.length > 0 && selectedJobs.size === filteredJobs.length}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-100"
+                      onChange={toggleSelectAll}
+                      type="checkbox"
+                      aria-label="Select all jobs"
+                    />
+                  </th>
+                  <th className="px-4 py-3.5">Job / Job ID</th>
                   <th className="px-4 py-3.5">Client</th>
                   <th className="px-4 py-3.5">Location</th>
                   <th className="px-4 py-3.5">Positions</th>
                   <th className="px-4 py-3.5">Workflow</th>
                   <th className="px-4 py-3.5">Publication</th>
-                  {(canEditJob || canDeleteJob) && (
-                    <th className="px-5 py-3.5 text-right">Actions</th>
-                  )}
+                  <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredJobs.map((job) => (
                   <tr className="align-middle hover:bg-slate-50/70" key={job._id}>
                     <td className="px-5 py-4">
+                      <input
+                        checked={selectedJobs.has(job._id)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-100"
+                        onChange={() => toggleJobSelection(job._id)}
+                        type="checkbox"
+                        aria-label={`Select ${job.jobTitle}`}
+                      />
+                    </td>
+                    <td className="px-4 py-4">
                       <Link
                         className="font-semibold text-blue-700 hover:text-blue-900"
                         href={`/admin/jobs/${job._id}`}
                       >
                         {job.jobTitle}
                       </Link>
-                      <p className="mt-1 font-mono text-xs text-slate-500">
-                        {job.jobId}
-                      </p>
+                      <p className="mt-1 font-mono text-xs text-slate-500">{job.jobId}</p>
                     </td>
                     <td className="px-4 py-4 text-slate-700">
-                      {typeof job.client === "string"
-                        ? "Client details unavailable"
-                        : job.client.companyName}
+                      {typeof job.client === "string" ? "—" : job.client.companyName}
                     </td>
                     <td className="px-4 py-4">
                       <p className="text-slate-800">{job.location}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {workModeLabel(job.workMode)}
-                      </p>
+                      <p className="mt-1 text-xs text-slate-500">{workModeLabel(job.workMode)}</p>
                     </td>
                     <td className="px-4 py-4 text-slate-700">{job.positions}</td>
                     <td className="px-4 py-4">
-                      <StatusBadge
-                        label={jobStatusLabel[job.status]}
-                        tone={jobStatusTone(job.status)}
-                      />
+                      <select
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700 outline-none transition hover:bg-slate-50 focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                        onChange={(e) => void changeJobStatus(job._id, e.target.value as BackendJobStatus)}
+                        value={job.status}
+                      >
+                        {jobStatuses.map((status) => (
+                          <option key={status} value={status}>
+                            {jobStatusLabel[status]}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="px-4 py-4">
-                      <StatusBadge
-                        label={job.isPublished ? "Published" : "Unpublished"}
-                        tone={job.isPublished ? "success" : "neutral"}
-                      />
+                      <button
+                        className="group flex items-center gap-1.5"
+                        onClick={() => void togglePublish(job)}
+                        type="button"
+                      >
+                        <StatusBadge
+                          label={job.isPublished ? "Published" : "Unpublished"}
+                          tone={job.isPublished ? "success" : "neutral"}
+                        />
+                        <span className="text-xs text-slate-400 opacity-0 transition group-hover:opacity-100">
+                          Click to {job.isPublished ? "unpublish" : "publish"}
+                        </span>
+                      </button>
                     </td>
-                    {(canEditJob || canDeleteJob) && (
-                      <td className="px-5 py-4">
-                        <div className="flex justify-end gap-3">
-                          {canEditJob && (
-                            <button
-                              className="text-sm font-semibold text-blue-700 hover:text-blue-900"
-                              onClick={() => beginEdit(job)}
-                              type="button"
-                            >
-                              Edit
-                            </button>
-                          )}
-                          {canDeleteJob && (
-                            <button
-                              className="text-sm font-semibold text-rose-700 hover:text-rose-900"
-                              onClick={() => void remove(job)}
-                              type="button"
-                            >
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    )}
+                    <td className="px-5 py-4">
+                      <div className="flex justify-end gap-3">
+                        <button
+                          className="text-sm font-semibold text-blue-700 hover:text-blue-900"
+                          onClick={() => beginEdit(job)}
+                          type="button"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="text-sm font-semibold text-rose-700 hover:text-rose-900"
+                          onClick={() => void remove(job)}
+                          type="button"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

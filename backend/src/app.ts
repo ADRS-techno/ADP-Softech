@@ -8,6 +8,7 @@ import authRoutes from "./routes/auth.routes";
 import clientRoutes from "./routes/client.routes";
 import userRoutes from "./routes/user.routes";
 import jobRoutes from "./routes/job.routes";
+import jobDescriptionRoutes from "./routes/jobDescription.routes";
 import candidateRoutes from "./routes/candidate.routes";
 import applicationRoutes from "./routes/application.routes";
 import applicationNoteRoutes from "./routes/applicationNote.routes";
@@ -50,6 +51,13 @@ app.use(cors({
 }));
 
 // Body parsing
+// The JD parse endpoint accepts large pasted job descriptions, so it gets a
+// dedicated parser with a 1 MB limit before the default application parser.
+app.use(
+  "/api/jobs/parse",
+  express.json({ limit: "1mb" }),
+  express.urlencoded({ extended: true, limit: "1mb" })
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -87,6 +95,9 @@ app.use("/api/clients", clientRoutes);
 
 // job routes
 app.use("/api/jobs", jobRoutes);
+
+// job description routes
+app.use("/api/job-descriptions", jobDescriptionRoutes);
 
 // candidate routes
 app.use("/api/candidates", candidateRoutes);

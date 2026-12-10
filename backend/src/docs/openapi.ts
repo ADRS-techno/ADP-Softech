@@ -163,6 +163,35 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/jobs/extract-jd": {
+      post: {
+        tags: ["Jobs"],
+        summary: "Extract plain text from a PDF, DOC, or DOCX job description for form auto-fill",
+        operationId: "extractJobDescriptionText",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                required: ["file"],
+                properties: {
+                  file: { type: "string", format: "binary" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Job description text extracted successfully" },
+          "400": { description: "Invalid or unreadable PDF/DOC/DOCX file" },
+          "401": { description: "Missing or invalid bearer token" },
+          "403": { description: "Missing jobs.create permission" },
+          "413": { description: "File exceeds 10 MB limit" },
+        },
+      },
+    },
     "/api/candidates": {
       post: {
         tags: ["Candidates"],

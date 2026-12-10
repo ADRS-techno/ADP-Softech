@@ -81,7 +81,7 @@ export type ApiJob = {
 
 export type CreateJobPayload = {
   jobTitle: string;
-  client: string;
+  client?: string;
   publicJD?: string;
   minExperience: number;
   maxExperience: number;
@@ -98,6 +98,11 @@ export type CreateJobPayload = {
   showBudgetPublicly?: boolean;
   eligibility?: string;
   positions: number;
+  deadline?: string;
+  recruiterOwner?: string;
+  status?: BackendJobStatus;
+  isPublished?: boolean;
+};
   deadline?: string;
   recruiterOwner?: string;
 };

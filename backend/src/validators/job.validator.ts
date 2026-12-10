@@ -4,7 +4,7 @@ import { z } from "zod";
 export const createJobSchema = z.object({
   jobTitle: z.string().min(2, "Job title is required"),
 
-  client: z.string().min(1, "Client ID is required"),
+  client: z.string().optional(),
 
   publicJD: z.string().optional(),
 
@@ -46,6 +46,10 @@ export const createJobSchema = z.object({
   deadline: z.string().optional(),
 
   recruiterOwner: z.string().optional(),
+
+  status: z.enum(["draft", "active", "on_hold", "closed", "archived"]).optional(),
+
+  isPublished: z.boolean().optional(),
 });
 
 // Update Job Validator

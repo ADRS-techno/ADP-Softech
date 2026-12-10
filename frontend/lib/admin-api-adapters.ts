@@ -39,3 +39,16 @@ export function jobClientName(job: ApiJob): string {
 export function workModeLabel(value: BackendWorkMode): string {
   return value === "onsite" ? "On-site" : value[0].toUpperCase() + value.slice(1);
 }
+
+/**
+ * Format experience range for display.
+ * - Single value: "6 Years"
+ * - Range: "3-5 Years"
+ * - Open-ended: "6+ Years"
+ */
+export function formatExperience(min: number | null | undefined, max: number | null | undefined): string {
+  if (min == null) return "Not specified";
+  if (max == null) return `${min}+ Years`;
+  if (min === max) return `${min} ${min === 1 ? 'Year' : 'Years'}`;
+  return `${min}-${max} Years`;
+}

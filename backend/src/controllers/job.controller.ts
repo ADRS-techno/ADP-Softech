@@ -20,6 +20,9 @@ import {
 } from "../services/job.service";
 import type { Request, Response as ExpressResponse } from "express";
 import type { PublishedJobsQuery } from "../validators/job.validator";
+import { extractTextFromDocument } from "../utils/documentText";
+import { parseJobDescription } from "../services/jdParsing.service";
+import { parseJobDescriptionBodySchema } from "../validators/jobDescription.validator";
 
 const notFoundMessages = new Set([
   "Job not found",
@@ -37,7 +40,6 @@ const invalidInputMessages = new Set([
   "At least one mandatory skill is required",
   "Invalid work mode",
   "Invalid engagement type",
-  "Client ID is required",
   "Invalid client ID",
   "Invalid job ID",
   "Invalid job description version",
@@ -182,7 +184,12 @@ export const createJobController = async (
   }
 
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.body.client)) {
+    if (
+      req.body.client !== undefined &&
+      req.body.client !== null &&
+      req.body.client !== "" &&
+      !mongoose.Types.ObjectId.isValid(req.body.client)
+    ) {
       res.status(400).json({
         success: false,
         message: "Invalid client ID",
@@ -547,5 +554,96 @@ export const downloadOriginalJobDescriptionController = async (
     });
   } catch (error: unknown) {
     forwardJobError(next, error);
+  }
+};
+
+export const extractJobDescriptionTextController = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.file) {
+      forwardJobError(next, new Error("Job description file is required"));
+      return;
+    }
+
+    const text = await extractTextFromDocument(
+      req.file.buffer,
+      req.file.mimetype
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Job description text extracted successfully",
+      fileName: req.file.originalname,
+      text,
+    });
+  } catch (error: unknown) {
+    forwardJobError(next, error);
+  }
+};
+
+export const parseJobDescriptionController = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (req.file) {
+      const result = await parseJobDescription({ file: req.file });
+
+      res.status(200).json({
+        success: true,
+        message: "Job description parsed successfully",
+        jobDescription: {
+          ...result.fields,
+          rawJdText: result.rawJdText,
+          source: result.source,
+          parsingStatus: result.parsingStatus,
+          fileName: result.fileName,
+          mimeType: result.mimeType,
+          fileSize: result.fileSize,
+        },
+        aiUsed: result.aiUsed,
+        warnings: result.warnings,
+        missingFields: result.missingFields,
+      });
+      return;
+    }
+
+    const validation = parseJobDescriptionBodySchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.error.issues.map((issue) => {
+          const path = issue.path.join(".");
+          return `body${path ? `.${path}` : ""}: ${issue.message}`;
+        }),
+      });
+      return;
+    }
+
+    const result = await parseJobDescription({ text: validation.data.text });
+
+    res.status(200).json({
+      success: true,
+      message: "Job description parsed successfully",
+      jobDescription: {
+        ...result.fields,
+        rawJdText: result.rawJdText,
+        source: result.source,
+        parsingStatus: result.parsingStatus,
+        fileName: result.fileName,
+        mimeType: result.mimeType,
+        fileSize: result.fileSize,
+      },
+      aiUsed: result.aiUsed,
+      warnings: result.warnings,
+      missingFields: result.missingFields,
+    });
+  } catch (error: unknown) {
+    next(error);
   }
 };

@@ -1,4 +1,4 @@
-import { apiRequest } from "@/services/api-client";
+import { apiRequest, apiUpload } from "@/services/api-client";
 import type {
   ApiJob,
   BackendJobStatus,
@@ -74,4 +74,50 @@ export async function deleteJob(id: string): Promise<ApiJob> {
     method: "DELETE",
   });
   return response.job;
+}
+
+type ExtractJdTextResponse = {
+  success: boolean;
+  message: string;
+  fileName: string;
+  text: string;
+};
+
+export async function extractJobDescriptionText(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await apiUpload<ExtractJdTextResponse>(
+    "/jobs/extract-jd",
+    formData,
+  );
+  return response.text;
+}
+
+export type ParsedJobDescriptionFields = {
+  jobTitle: string | null;
+  employmentType: string | null;
+  experienceMin: number | null;
+  experienceMax: number | null;
+  location: string | null;
+  skills: string[];
+  education: string | null;
+  responsibilities: string | null;
+  description: string | null;
+  numberOfOpenings: number | null;
+};
+
+type ParseJobDescriptionResponse = {
+  success: boolean;
+  message: string;
+  jobDescription: ParsedJobDescriptionFields & { rawJdText?: string };
+};
+
+export async function parseJobDescriptionText(
+  text: string,
+): Promise<ParsedJobDescriptionFields> {
+  const response = await apiRequest<ParseJobDescriptionResponse>("/jobs/parse", {
+    method: "POST",
+    body: { text },
+  });
+  return response.jobDescription;
 }

@@ -1114,6 +1114,101 @@ test("recruiter job creation ignores a client-supplied owner", async (context) =
   assert.equal(createdJob?.recruiterOwner, USER_ID);
 });
 
+test("job creation treats an omitted client as optional and uses a default client", async (context) => {
+  stubActiveUser(context, "recruiter", ["jobs.create"]);
+  stubMongoSession(context);
+  context.mock.method(
+    Client,
+    "findOne",
+    (() => ({
+      sort: async () => ({ _id: CLIENT_ID }),
+    })) as unknown as typeof Client.findOne
+  );
+  context.mock.method(
+    Job,
+    "aggregate",
+    (async () => []) as unknown as typeof Job.aggregate
+  );
+  context.mock.method(
+    SequenceCounter,
+    "updateOne",
+    (async () => ({ acknowledged: true, modifiedCount: 1 })) as unknown as typeof SequenceCounter.updateOne
+  );
+  context.mock.method(
+    SequenceCounter,
+    "findOneAndUpdate",
+    (async () => ({ value: 1002 })) as unknown as typeof SequenceCounter.findOneAndUpdate
+  );
+  context.mock.method(
+    JobVersion,
+    "create",
+    (async (records: Record<string, unknown>[]) =>
+      records.map((record) => ({ _id: OTHER_ID, ...record }))) as unknown as typeof JobVersion.create
+  );
+  context.mock.method(
+    Job,
+    "findOne",
+    (() => ({
+      sort: async () => null,
+    })) as unknown as typeof Job.findOne
+  );
+  let createdJob: Record<string, unknown> | undefined;
+  context.mock.method(
+    Job,
+    "create",
+    (async (records: Record<string, unknown>[]) => {
+      const data = records[0];
+      createdJob = data;
+      return [{
+        _id: JOB_ID,
+        preferredSkills: [],
+        showBudgetPublicly: false,
+        ...data,
+      }];
+    }) as unknown as typeof Job.create
+  );
+
+  const response = await send("/api/jobs", {
+    method: "POST",
+    token: tokenFor("recruiter"),
+    body: {
+      jobTitle: "Engineer",
+      minExperience: 1,
+      maxExperience: 5,
+      mandatorySkills: ["TypeScript"],
+      location: "Remote",
+      workMode: "remote",
+      engagementType: "permanent",
+      positions: 1,
+    },
+  });
+
+  assert.equal(response.status, 201);
+  assert.equal(createdJob?.client, CLIENT_ID);
+});
+
+test("job creation rejects an invalid client ID when one is provided", async (context) => {
+  stubActiveUser(context, "recruiter", ["jobs.create"]);
+
+  const response = await send("/api/jobs", {
+    method: "POST",
+    token: tokenFor("recruiter"),
+    body: {
+      jobTitle: "Engineer",
+      client: "not-an-object-id",
+      minExperience: 1,
+      maxExperience: 5,
+      mandatorySkills: ["TypeScript"],
+      location: "Remote",
+      workMode: "remote",
+      engagementType: "permanent",
+      positions: 1,
+    },
+  });
+
+  assert.equal(response.status, 400);
+});
+
 test("recruiter management routes enforce super-admin access and cover CRUD operations", async (context) => {
   const token = tokenFor("super_admin");
   const recruiter = {
