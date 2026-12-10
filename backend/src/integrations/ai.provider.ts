@@ -216,8 +216,8 @@ export class GoogleSheetsService {
   private readonly privateKey: string;
 
   constructor() {
-    this.serviceAccountEmail = env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? "";
-    this.privateKey = env.GOOGLE_PRIVATE_KEY ?? "";
+    this.serviceAccountEmail = ""; // env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? "";
+    this.privateKey = ""; // env.GOOGLE_PRIVATE_KEY ?? "";
   }
 
   /**

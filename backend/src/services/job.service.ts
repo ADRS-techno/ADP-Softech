@@ -307,6 +307,12 @@ export const getAllJobs = async (access: JobAccessContext) => {
     .sort({ createdAt: -1 });
 };
 
+const formatExperience = (min: number, max: number): string => {
+  if (min === max) return `${min} Year${min === 1 ? "" : "s"}`;
+  if (max === 0) return `${min}+ Years`;
+  return `${min}-${max} Years`;
+};
+
 const toPublicJob = (job: IJob): PublicJob => {
   const description = job.publicJD?.trim() ?? "";
   const skills = [...new Set([...job.mandatorySkills, ...job.preferredSkills])];
@@ -323,8 +329,8 @@ const toPublicJob = (job: IJob): PublicJob => {
     location: job.location,
     employmentType: job.engagementType,
     workMode: job.workMode,
-    experience: `${job.minExperience}-${job.maxExperience} years`,
-    experienceRange: `${job.minExperience}-${job.maxExperience} years`,
+    experience: formatExperience(job.minExperience, job.maxExperience),
+    experienceRange: formatExperience(job.minExperience, job.maxExperience),
     deadline: job.deadline?.toISOString() ?? null,
     status: "Published",
     summary: description.slice(0, 240),
