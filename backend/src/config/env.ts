@@ -57,6 +57,60 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_FROM: z.string().optional(),
+
+  // Optional AI provider used for structured JD extraction. When these values
+  // are not configured the parser falls back to deterministic rule-based
+  // extraction, so the API stays usable without an external dependency.
+  AI_PROVIDER: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["none", "openai_compatible"]).default("none")
+  ),
+  // AI_API_KEY (generic), GROQ_API_KEY, GEMINI_API_KEY, and OPENAI_API_KEY are all accepted.
+  // Priority: AI_API_KEY > GROQ_API_KEY > GEMINI_API_KEY > OPENAI_API_KEY
+  AI_API_KEY: z
+    .preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(1).optional()
+    )
+    .optional(),
+  GROQ_API_KEY: z
+    .preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(1).optional()
+    )
+    .optional(),
+  GEMINI_API_KEY: z
+    .preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(1).optional()
+    )
+    .optional(),
+  OPENAI_API_KEY: z
+    .preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(1).optional()
+    )
+    .optional(),
+  AI_BASE_URL: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().url().default("https://api.openai.com/v1")
+  ),
+  AI_MODEL: z
+    .preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(1).optional()
+    )
+    .optional(),
+  OPENAI_MODEL: z
+    .preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(1).optional()
+    )
+    .optional(),
+  AI_TIMEOUT_MS: z.preprocess(
+    (value) => (value === undefined || value === "" ? undefined : Number(value)),
+    z.number().int().min(1000).max(120000).default(20000)
+  ),
 });
 
 export const env = envSchema.parse(process.env);

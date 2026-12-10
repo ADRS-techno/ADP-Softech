@@ -118,3 +118,37 @@ export const validateJobDescriptionFileContent = async (
     next(error);
   }
 };
+
+/**
+ * The parse endpoint accepts either pasted text or a single uploaded file.
+ * Multer only runs for multipart requests so JSON/text requests are untouched.
+ */
+export const jobDescriptionParseUpload = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  if (!req.is("multipart/form-data")) {
+    next();
+    return;
+  }
+
+  jobDescriptionUpload(req, res, next);
+};
+
+/**
+ * Optional counterpart to validateJobDescriptionFileContent: when the request
+ * contains text only there is no file to validate.
+ */
+export const validateOptionalJobDescriptionFileContent = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  if (!req.file) {
+    next();
+    return;
+  }
+
+  void validateJobDescriptionFileContent(req, res, next);
+};

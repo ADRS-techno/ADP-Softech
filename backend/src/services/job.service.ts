@@ -232,18 +232,37 @@ export const createJob = async (
   }
 
   if (!validatedData.client) {
-    throw new Error("Client ID is required");
-  }
+    const defaultClient =
+      (await Client.findOne({ status: "active" }).sort({ createdAt: 1 })) ??
+      (await Client.findOne().sort({ createdAt: 1 })) ??
+      (await Client.findOneAndUpdate(
+        { contactEmail: "recruitment@adpsoftech.com" },
+        {
+          $setOnInsert: {
+            companyName: "ADP Softech",
+            contactPerson: "Recruitment Desk",
+            contactEmail: "recruitment@adpsoftech.com",
+            confidentiality: true,
+            status: "active",
+          },
+        },
+        { upsert: true, new: true }
+      ));
+    if (!defaultClient) {
+      throw new Error("Client not found");
+    }
+    validatedData.client = defaultClient._id;
+  } else {
+    if (!mongoose.Types.ObjectId.isValid(validatedData.client)) {
+      throw new Error("Invalid client ID");
+    }
 
-  if (!mongoose.Types.ObjectId.isValid(validatedData.client)) {
-    throw new Error("Invalid client ID");
-  }
+    // Check if client exists
+    const clientExists = await Client.findById(validatedData.client);
 
-  // Check if client exists
-  const clientExists = await Client.findById(validatedData.client);
-
-  if (!clientExists) {
-    throw new Error("Client not found");
+    if (!clientExists) {
+      throw new Error("Client not found");
+    }
   }
 
   const jobId = await generateJobId();
@@ -261,7 +280,13 @@ export const createJob = async (
   try {
     const createdJob = await session.withTransaction(async () => {
       const [job] = await Job.create(
-        [{ ...validatedData, jobId, currentJDVersion: 1 }],
+        [{ 
+          ...validatedData, 
+          jobId, 
+          currentJDVersion: 1,
+          // Default to active status if publicJD is provided (AI-parsed jobs)
+          status: validatedData.publicJD ? "active" : validatedData.status ?? "draft",
+        }],
         { session }
       );
       await createJobVersion(job, access.userId, undefined, session);
@@ -626,9 +651,19 @@ export const updateJobPublication = async (
 ) => {
   validateJobId(id);
 
+  // When publishing, automatically set status to "active" if it's currently "draft"
+  const updateData: any = { isPublished };
+  
+  if (isPublished) {
+    const existingJob = await Job.findOne(jobAccessFilter(access, id));
+    if (existingJob?.status === "draft") {
+      updateData.status = "active";
+    }
+  }
+
   const job = await Job.findOneAndUpdate(
     jobAccessFilter(access, id),
-    { isPublished },
+    updateData,
     { new: true, runValidators: true }
   );
 

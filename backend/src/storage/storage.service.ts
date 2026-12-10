@@ -153,3 +153,18 @@ export const generateResumeDownloadUrl = (
     expires_at: expiresAt,
   });
 };
+
+export const deleteFromCloudinary = async (
+  publicId: string,
+  resourceType: string = "raw"
+): Promise<void> => {
+  if (!hasCloudinaryConfiguration) return;
+  try {
+    await cloudinary.uploader.destroy(publicId, {
+      resource_type: resourceType,
+      type: "private",
+    });
+  } catch {
+    // Ignore cleanup failures
+  }
+};

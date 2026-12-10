@@ -13,6 +13,8 @@ import {
   getJobVersionHistoryController,
   uploadOriginalJobDescriptionController,
   downloadOriginalJobDescriptionController,
+  extractJobDescriptionTextController,
+  parseJobDescriptionController,
 } from "../controllers/job.controller";
 
 import { authMiddleware } from "../middleware/auth.middleware";
@@ -20,7 +22,9 @@ import { authorizePermission } from "../middleware/role.middleware";
 import { validateRequest } from "../middleware/validate.middleware";
 import {
   jobDescriptionUpload,
+  jobDescriptionParseUpload,
   validateJobDescriptionFileContent,
+  validateOptionalJobDescriptionFileContent,
 } from "../middleware/jobDescriptionUpload.middleware";
 import {
   createJobSchema,
@@ -43,6 +47,24 @@ router.get(
   "/public/:jobId",
   validateRequest({ params: publicJobParamsSchema }),
   getPublishedJobByJobIdController
+);
+
+router.post(
+  "/extract-jd",
+  authMiddleware,
+  authorizePermission("jobs.create"),
+  jobDescriptionUpload,
+  validateJobDescriptionFileContent,
+  extractJobDescriptionTextController
+);
+
+router.post(
+  "/parse",
+  authMiddleware,
+  authorizePermission("jobs.create"),
+  jobDescriptionParseUpload,
+  validateOptionalJobDescriptionFileContent,
+  parseJobDescriptionController
 );
 
 router.post(
