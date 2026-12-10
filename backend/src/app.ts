@@ -9,7 +9,6 @@ import authRoutes from "./routes/auth.routes";
 import clientRoutes from "./routes/client.routes";
 import userRoutes from "./routes/user.routes";
 import jobRoutes from "./routes/job.routes";
-import jobDescriptionRoutes from "./routes/jobDescription.routes";
 import candidateRoutes from "./routes/candidate.routes";
 import applicationRoutes from "./routes/application.routes";
 import applicationNoteRoutes from "./routes/applicationNote.routes";
@@ -101,9 +100,6 @@ app.use("/api/clients", clientRoutes);
 
 // job routes
 app.use("/api/jobs", jobRoutes);
-
-// job description routes
-app.use("/api/job-descriptions", jobDescriptionRoutes);
 
 // candidate routes
 app.use("/api/candidates", candidateRoutes);
