@@ -24,6 +24,7 @@ const TITLE_PREFIX_PATTERNS = [
   /^we\s+are\s+looking\s+for\s+/i,
   /^we're\s+looking\s+for\s+/i,
   /^\w{2,6}\s+as\s+a\s+/i,
+  /^(?:job\s+)?title\s*[:：]\s*[:：]?/i,  // Job Title:, Title:, Job Title : :
 ];
 
 const hasPrefix = (title: string): boolean => {
@@ -74,6 +75,7 @@ async function fixJobTitles() {
         { jobTitle: /[*_]/ },  // Contains markdown formatting
         { jobTitle: /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|budget|exp:)/i },  // Metadata or greetings
         { jobTitle: /^[–\-—]/ },  // Starts with dash
+        { jobTitle: /^(?:job\s+)?title\s*[:：]/i },  // Job Title:, Title:
       ],
     }).select("jobId jobTitle jobDescription publicJD mandatorySkills");
 
