@@ -10,7 +10,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "seed:admin": "tsx src/seeds/createSuperAdmin.ts",
-    "seed:recruiter": "tsx src/seeds/createRecruiter.ts"
+    "seed:recruiter": "tsx src/seeds/createRecruiter.ts",
+    "fix-job-titles": "tsx src/scripts/fix-job-titles.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",
