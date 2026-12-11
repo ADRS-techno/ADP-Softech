@@ -13,7 +13,7 @@ export function JobHighlightsSection() {
     let cancelled = false;
     getPublishedJobs()
       .then((jobs) => {
-        if (!cancelled) setFeaturedJobs(jobs.slice(0, 3));
+        if (!cancelled) setFeaturedJobs(jobs.slice(0, 9));
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
@@ -66,10 +66,7 @@ export function JobHighlightsSection() {
               className="flex flex-col justify-between rounded-3xl border border-[#DCE8ED] bg-white p-6 shadow-sm transition hover:border-[oklch(39.8%_0.07_227.392)]/40 hover:shadow-md"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-full bg-[#DCEFF5] px-3 py-1 text-[11px] font-bold text-[#07394B]">
-                    {job.jobId}
-                  </span>
+                <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-[#17647B]">
                     {job.employmentType} • {job.workMode}
                   </span>
