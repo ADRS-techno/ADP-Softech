@@ -185,6 +185,14 @@ const findSection = (
   return null;
 };
 
+const TITLE_PREFIX_RE =
+  /^(?:(?:we\s+are\s+|we're\s+)?(?:looking\s+for(?:\s+(?:a|an|the|role\s+of))?|hiring(?:\s+for)?(?:\s+a|an)?|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?|requirement\s+for(?:\s+a|an)?|opening(?:s)?\s+for(?:\s+a|an)?|need(?:ed|ing)?\s+(?:a|an)?|vacancy\s+for(?:\s+a|an)?|vacancies\s+for(?:\s+a|an)?|position\s+for(?:\s+a|an)?|search(?:ing)?\s+for(?:\s+a|an)?|\w{2,6}\s+(?:as\s+a|as\s+an|for\s+a|for\s+an))\s+)/i;
+
+const stripTitlePrefix = (line: string): string => {
+  const match = TITLE_PREFIX_RE.exec(line);
+  return match ? line.slice(match[0].length).trim() : line;
+};
+
 const extractTitle = (lines: string[]): string | null => {
   const labeled = labelValue(lines, [
     "job title",
@@ -194,7 +202,7 @@ const extractTitle = (lines: string[]): string | null => {
     "role",
     "designation",
   ]);
-  if (labeled) return cap(labeled, 300);
+  if (labeled) return cap(stripTitlePrefix(labeled), 300);
 
   for (const line of lines.slice(0, 8)) {
     if (line.length > 120) continue;
@@ -208,7 +216,7 @@ const extractTitle = (lines: string[]): string | null => {
     if (line.split(/\s+/).length > 18) continue;
     if (!/[a-z]/i.test(line)) continue;
 
-    return cap(line, 300);
+    return cap(stripTitlePrefix(line), 300);
   }
 
   return null;

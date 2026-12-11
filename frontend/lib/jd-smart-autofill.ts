@@ -678,8 +678,11 @@ function parseDateToInputValue(raw: string): string | undefined {
   return undefined;
 }
 
+const TITLE_PREFIX_RE =
+  /^(?:(?:we\s+are\s+|we're\s+)?(?:looking\s+for(?:\s+(?:a|an|the|role\s+of))?|hiring(?:\s+for)?(?:\s+a|an)?|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?|requirement\s+for(?:\s+a|an)?|opening(?:s)?\s+for(?:\s+a|an)?|need(?:ed|ing)?\s+(?:a|an)?|vacancy\s+for(?:\s+a|an)?|vacancies\s+for(?:\s+a|an)?|position\s+for(?:\s+a|an)?|search(?:ing)?\s+for(?:\s+a|an)?|\w{2,6}\s+(?:as\s+a|as\s+an|for\s+a|for\s+an))\s+)/i;
+
 function cleanTitle(rawTitle: string): string {
-  return stripInlineMarkdown(rawTitle)
+  const stripped = stripInlineMarkdown(rawTitle)
     .replace(/^#{1,6}\s*/, "")
     .replace(
       /\s*\((?:remote|hybrid|on[- ]?site|full[- ]?time|contract|permanent)\)\s*$/i,
@@ -687,6 +690,8 @@ function cleanTitle(rawTitle: string): string {
     )
     .replace(/[.;,]+$/, "")
     .trim();
+  const prefixMatch = TITLE_PREFIX_RE.exec(stripped);
+  return prefixMatch ? stripped.slice(prefixMatch[0].length).trim() : stripped;
 }
 
 function extractJobTitle(
@@ -702,18 +707,6 @@ function extractJobTitle(
     "designation",
   ]);
   if (explicit) return cleanTitle(explicit);
-
-  for (const line of lines.slice(0, 8)) {
-    const trimmed = stripInlineMarkdown(line).trim();
-    if (!trimmed) continue;
-    const lookingForMatch =
-      /^(?:we\s+are\s+)?(?:looking\s+for(?:\s+(?:roles?\s+of|an?|the))?|hiring(?:\s+for)?(?:\s+an?)?|urgent\s+(?:requirement|opening)\s+for)\s+(.+)$/i.exec(
-        trimmed,
-      );
-    if (lookingForMatch?.[1]) {
-      return cleanTitle(lookingForMatch[1]);
-    }
-  }
 
   for (const line of lines.slice(0, 8)) {
     const trimmed = stripInlineMarkdown(line).trim();
