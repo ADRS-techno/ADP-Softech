@@ -39,8 +39,12 @@ const cleanMarkdown = (title: string): string => {
     .trim();
 };
 
+const isMetadataOrGreeting = (title: string): boolean => {
+  return /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|dear|exp:)/i.test(title);
+};
+
 const hasIssues = (title: string): boolean => {
-  return hasPrefix(title) || /[*_]/.test(title);
+  return hasPrefix(title) || /[*_]/.test(title) || isMetadataOrGreeting(title);
 };
 
 const extractFirstSentence = (text: string): string => {
@@ -59,7 +63,7 @@ async function fixJobTitles() {
     await mongoose.connect(MONGODB_URI);
     console.log("Connected to MongoDB");
 
-    // Find jobs with problematic titles (prefixes or markdown)
+    // Find jobs with problematic titles (prefixes, markdown, or metadata-like titles)
     const jobs = await Job.find({
       $or: [
         { jobTitle: /^as\s+a\s+/i },
@@ -68,8 +72,9 @@ async function fixJobTitles() {
         { jobTitle: /^looking\s+for\s+/i },
         { jobTitle: /^\w{2,6}\s+as\s+a\s+/i },
         { jobTitle: /[*_]/ },  // Contains markdown formatting
+        { jobTitle: /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings)/i },  // Metadata or greetings
       ],
-    }).select("jobTitle jobDescription");
+    }).select("jobId jobTitle jobDescription publicJD");
 
     console.log(`\nFound ${jobs.length} jobs with problematic titles\n`);
 
@@ -92,8 +97,19 @@ async function fixJobTitles() {
 
       let newTitle = oldTitle;
 
-      // Try to re-extract from job description first
-      if (job.jobDescription) {
+      // Try to re-extract from publicJD first (for manually created jobs)
+      if (job.publicJD) {
+        const firstLine = job.publicJD.split(/\r?\n/)[0]?.trim();
+        if (firstLine && firstLine.length > 3 && firstLine.length < 120) {
+          // Check if first line looks like a title (not a sentence, not too long)
+          if (!/[.!?]$/.test(firstLine) && firstLine.split(/\s+/).length <= 10) {
+            newTitle = firstLine;
+          }
+        }
+      }
+
+      // Try to re-extract from job description if still bad
+      if ((newTitle === oldTitle || hasIssues(newTitle)) && job.jobDescription) {
         const extracted = extractJobDescriptionFieldsWithRules(
           job.jobDescription
         );
