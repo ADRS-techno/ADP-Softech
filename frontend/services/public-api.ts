@@ -24,7 +24,7 @@ export type BackendPublicJob = {
   experience: string;
   experienceRange?: string;
   deadline: string | null;
-  status: "Published" | string;
+  status: "active" | "on_hold" | "closed" | "draft" | "archived" | string;
   summary: string;
   description: string;
   responsibilities: string[];
@@ -159,7 +159,7 @@ export function adaptBackendPublicJob(raw: BackendPublicJob): PublicJob {
     experience: raw.experience,
     experienceRange: raw.experienceRange || raw.experience,
     deadline: formattedDeadline,
-    status: "Published",
+    status: raw.status as PublicJob["status"],
     summary: raw.summary,
     description: raw.description,
     responsibilities: raw.responsibilities ?? [],

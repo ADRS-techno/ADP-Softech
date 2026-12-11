@@ -9,7 +9,7 @@ export type PublicJob = {
   experience: string;
   experienceRange: string;
   deadline: string;
-  status: "Published" | "Closed";
+  status: "active" | "on_hold" | "closed" | "draft" | "archived";
   summary: string;
   description: string;
   responsibilities: readonly string[];
@@ -189,7 +189,7 @@ export const openPositions: readonly PublicJob[] = [
     experience: "5-8 years",
     experienceRange: "5-8 years",
     deadline: "15 Dec 2026",
-    status: "Published",
+    status: "active",
     summary:
       "Lead frontend architecture and scalable microservices for a high-traffic fintech platform.",
     description:
@@ -224,7 +224,7 @@ export const openPositions: readonly PublicJob[] = [
     experience: "3-6 years",
     experienceRange: "3-6 years",
     deadline: "12 Dec 2026",
-    status: "Published",
+    status: "active",
     summary:
       "Lead international voice and non-voice operations delivering premium client SLAs.",
     description:
@@ -259,7 +259,7 @@ export const openPositions: readonly PublicJob[] = [
     experience: "6-10 years",
     experienceRange: "6-10 years",
     deadline: "20 Dec 2026",
-    status: "Published",
+    status: "active",
     summary:
       "Implement generative AI pipelines, embedding search, and fine-tuned LLM agents.",
     description:

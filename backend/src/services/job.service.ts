@@ -31,7 +31,7 @@ export interface PublicJob {
   experience: string;
   experienceRange: string;
   deadline: string | null;
-  status: "Published";
+  status: "active" | "on_hold" | "closed" | "draft" | "archived";
   summary: string;
   description: string;
   responsibilities: string[];
@@ -332,7 +332,7 @@ const toPublicJob = (job: IJob): PublicJob => {
     experience: formatExperience(job.minExperience, job.maxExperience),
     experienceRange: formatExperience(job.minExperience, job.maxExperience),
     deadline: job.deadline?.toISOString() ?? null,
-    status: "Published",
+    status: job.status,
     summary: description.slice(0, 240),
     description,
     responsibilities:

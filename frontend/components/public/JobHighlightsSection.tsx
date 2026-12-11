@@ -64,9 +64,11 @@ export function JobHighlightsSection() {
             <article
               key={job.id}
               className={`flex flex-col justify-between rounded-3xl border bg-white p-6 shadow-sm transition hover:shadow-md ${
-                job.isActive
+                job.status === "active"
                   ? "border-emerald-200 hover:border-emerald-300 hover:bg-emerald-50/30"
-                  : "border-[#DCE8ED] hover:border-[oklch(39.8%_0.07_227.392)]/40"
+                  : job.status === "on_hold"
+                    ? "border-amber-200 hover:border-amber-300 hover:bg-amber-50/30"
+                    : "border-[#DCE8ED] hover:border-[oklch(39.8%_0.07_227.392)]/40"
               }`}
             >
               <div>
@@ -81,13 +83,17 @@ export function JobHighlightsSection() {
                 </h3>
 
                 <div className="mt-1.5">
-                  {job.isActive ? (
+                  {job.status === "active" ? (
                     <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                       Active
                     </span>
+                  ) : job.status === "on_hold" ? (
+                    <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                      On Hold
+                    </span>
                   ) : (
-                    <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-inset ring-red-600/20">
-                      Inactive
+                    <span className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+                      Closed
                     </span>
                   )}
                 </div>
