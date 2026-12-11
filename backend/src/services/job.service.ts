@@ -354,7 +354,7 @@ const toPublicJob = (job: IJob): PublicJob => {
 
 const getPublishedJobBaseFilter = (): FilterQuery<IJob> => ({
   isPublished: true,
-  publicJD: { $exists: true, $ne: "" },
+  status: { $in: ["active", "on_hold", "closed"] },
   $or: [
     { deadline: { $exists: false } },
     { deadline: null },
