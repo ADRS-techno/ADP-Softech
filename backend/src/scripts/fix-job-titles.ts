@@ -40,7 +40,7 @@ const cleanMarkdown = (title: string): string => {
 };
 
 const isMetadataOrGreeting = (title: string): boolean => {
-  return /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|dear|exp:)/i.test(title);
+  return /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|dear|exp:|budget|[–\-—])/i.test(title);
 };
 
 const hasIssues = (title: string): boolean => {
@@ -72,9 +72,10 @@ async function fixJobTitles() {
         { jobTitle: /^looking\s+for\s+/i },
         { jobTitle: /^\w{2,6}\s+as\s+a\s+/i },
         { jobTitle: /[*_]/ },  // Contains markdown formatting
-        { jobTitle: /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings)/i },  // Metadata or greetings
+        { jobTitle: /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|budget|exp:)/i },  // Metadata or greetings
+        { jobTitle: /^[–\-—]/ },  // Starts with dash
       ],
-    }).select("jobId jobTitle jobDescription publicJD");
+    }).select("jobId jobTitle jobDescription publicJD mandatorySkills");
 
     console.log(`\nFound ${jobs.length} jobs with problematic titles\n`);
 
@@ -136,10 +137,25 @@ async function fixJobTitles() {
 
       // Clean markdown formatting
       newTitle = cleanMarkdown(newTitle);
+      
+      // Strip leading dashes
+      newTitle = newTitle.replace(/^[–\-—]+\s*/, "");
 
       // Capitalize first letter if needed
       if (newTitle && newTitle[0] === newTitle[0].toLowerCase()) {
         newTitle = newTitle[0].toUpperCase() + newTitle.slice(1);
+      }
+      
+      // If still empty or too short, try to infer from skills
+      if (!newTitle || newTitle.length < 3) {
+        const skills = job.mandatorySkills || [];
+        if (skills.includes("Python") && skills.includes("Artificial Intelligence")) {
+          newTitle = "AI/ML Engineer";
+        } else if (skills.includes("React.js") || skills.includes("TypeScript")) {
+          newTitle = "Full Stack Developer";
+        } else if (skills.includes("Java")) {
+          newTitle = "Java Developer";
+        }
       }
 
       if (newTitle && newTitle !== oldTitle) {
