@@ -190,7 +190,14 @@ const TITLE_PREFIX_RE =
 
 const stripTitlePrefix = (line: string): string => {
   const match = TITLE_PREFIX_RE.exec(line);
-  return match ? line.slice(match[0].length).trim() : line;
+  const cleaned = match ? line.slice(match[0].length).trim() : line;
+  
+  // Remove markdown formatting (asterisks, underscores)
+  return cleaned
+    .replace(/\*+/g, '')  // Remove bold/italic asterisks
+    .replace(/_+/g, '')   // Remove bold/italic underscores
+    .replace(/\s+/g, ' ') // Normalize whitespace
+    .trim();
 };
 
 const extractTitle = (lines: string[]): string | null => {

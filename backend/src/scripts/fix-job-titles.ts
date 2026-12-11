@@ -30,6 +30,19 @@ const hasPrefix = (title: string): boolean => {
   return TITLE_PREFIX_PATTERNS.some((pattern) => pattern.test(title));
 };
 
+const cleanMarkdown = (title: string): string => {
+  // Remove markdown formatting: *, **, _, __, etc.
+  return title
+    .replace(/\*+/g, '')  // Remove asterisks
+    .replace(/_+/g, '')   // Remove underscores
+    .replace(/\s+/g, ' ') // Normalize whitespace
+    .trim();
+};
+
+const hasIssues = (title: string): boolean => {
+  return hasPrefix(title) || /[*_]/.test(title);
+};
+
 const extractFirstSentence = (text: string): string => {
   // Extract first line or sentence from job description
   const firstLine = text.split(/\r?\n/)[0]?.trim();
@@ -46,7 +59,7 @@ async function fixJobTitles() {
     await mongoose.connect(MONGODB_URI);
     console.log("Connected to MongoDB");
 
-    // Find jobs with problematic titles
+    // Find jobs with problematic titles (prefixes or markdown)
     const jobs = await Job.find({
       $or: [
         { jobTitle: /^as\s+a\s+/i },
@@ -54,10 +67,11 @@ async function fixJobTitles() {
         { jobTitle: /^hiring\s+for\s+/i },
         { jobTitle: /^looking\s+for\s+/i },
         { jobTitle: /^\w{2,6}\s+as\s+a\s+/i },
+        { jobTitle: /[*_]/ },  // Contains markdown formatting
       ],
     }).select("jobTitle jobDescription");
 
-    console.log(`\nFound ${jobs.length} jobs with prefixed titles\n`);
+    console.log(`\nFound ${jobs.length} jobs with problematic titles\n`);
 
     if (jobs.length === 0) {
       console.log("No jobs need fixing. All titles are clean.");
@@ -70,8 +84,8 @@ async function fixJobTitles() {
     for (const job of jobs) {
       const oldTitle = job.jobTitle;
 
-      if (!hasPrefix(oldTitle)) {
-        console.log(`⏭️  Skipping: "${oldTitle}" (no prefix detected)`);
+      if (!hasIssues(oldTitle)) {
+        console.log(`⏭️  Skipping: "${oldTitle}" (no issues detected)`);
         skippedCount++;
         continue;
       }
@@ -103,6 +117,9 @@ async function fixJobTitles() {
           newTitle = newTitle.slice(0, commaIndex).trim();
         }
       }
+
+      // Clean markdown formatting
+      newTitle = cleanMarkdown(newTitle);
 
       // Capitalize first letter if needed
       if (newTitle && newTitle[0] === newTitle[0].toLowerCase()) {
