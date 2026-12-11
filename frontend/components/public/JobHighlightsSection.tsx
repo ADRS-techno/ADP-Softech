@@ -79,6 +79,18 @@ export function JobHighlightsSection() {
                   {job.title}
                 </h3>
 
+                <div className="mt-1.5">
+                  {job.isActive ? (
+                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                      Active
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-inset ring-red-600/20">
+                      Inactive
+                    </span>
+                  )}
+                </div>
+
                 <p className="mt-1.5 text-xs text-[#607D8B]">
                   {job.location} • {job.experience}
                 </p>
