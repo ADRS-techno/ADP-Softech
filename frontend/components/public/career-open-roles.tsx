@@ -42,7 +42,7 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
     [jobs],
   );
   const experienceRanges = useMemo(
-    () => [...new Set(jobs.map((job) => job.experience))].sort(),
+    () => [...new Set(jobs.map((job) => job.experience))].filter(exp => exp !== "0 Years" && exp !== "0-0 Years").sort(),
     [jobs],
   );
 
@@ -294,7 +294,10 @@ export function CareerOpenRoles({ jobs }: CareerOpenRolesProps) {
                     </div>
 
                     <p className="mt-1 text-xs text-[#607D8B]">
-                      {job.location} • Experience: {job.experience}
+                      {job.location}
+                      {job.experience !== "0 Years" && job.experience !== "0-0 Years" && (
+                        <> • Experience: {job.experience}</>
+                      )}
                     </p>
 
                     <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#3E5866]">

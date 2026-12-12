@@ -99,7 +99,10 @@ export function JobHighlightsSection() {
                 </div>
 
                 <p className="mt-1.5 text-xs text-[#607D8B]">
-                  {job.location} • {job.experience}
+                  {job.location}
+                  {job.experience !== "0 Years" && job.experience !== "0-0 Years" && (
+                    <> • {job.experience}</>
+                  )}
                 </p>
 
                 <p className="mt-3 text-sm text-[#3E5866] line-clamp-2 leading-relaxed">

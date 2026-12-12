@@ -170,10 +170,17 @@ export function CareerDetailsClient({ jobId }: CareerDetailsClientProps) {
           </h1>
 
           <p className="mt-4 text-xs sm:text-sm text-[#DCEFF5]/90">
-            {job.location} • {job.workMode} • {job.employmentType} • Experience: {job.experience}
+            {job.location} • {job.workMode} • {job.employmentType}
+            {job.experience !== "0 Years" && job.experience !== "0-0 Years" && (
+              <> • Experience: {job.experience}</>
+            )}
           </p>
           <p className="mt-3 text-sm text-blue-200">
-            Job ID: {job.jobId} · {job.experience} experience · Applications close {job.deadline}
+            Job ID: {job.jobId}
+            {job.experience !== "0 Years" && job.experience !== "0-0 Years" && (
+              <> · {job.experience} experience</>
+            )}
+            {job.deadline && <> · Applications close {job.deadline}</>}
           </p>
         </div>
       </section>
