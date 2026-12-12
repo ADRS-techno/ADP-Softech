@@ -58,6 +58,15 @@ const jobSchema = new Schema<IJob>(
       type: String,
       required: true,
       trim: true,
+      maxlength: [100, "Job title cannot exceed 100 characters"],
+      validate: {
+        validator: function(v: string) {
+          // Validate that title is not a full sentence (no period in middle)
+          const hasMiddlePeriod = /\.\s+[A-Z]/.test(v);
+          return !hasMiddlePeriod;
+        },
+        message: "Job title appears to be a full sentence - please use only the role title"
+      }
     },
 
     client: {

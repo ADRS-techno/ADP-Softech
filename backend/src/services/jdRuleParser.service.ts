@@ -186,18 +186,40 @@ const findSection = (
 };
 
 const TITLE_PREFIX_RE =
-  /^(?:(?:we\s+are\s+|we're\s+)?(?:looking\s+for(?:\s+(?:a|an|the|role\s+of))?|hiring(?:\s+for)?(?:\s+a|an)?|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?|requirement\s+for(?:\s+a|an)?|opening(?:s)?\s+for(?:\s+a|an)?|need(?:ed|ing)?\s+(?:a|an)?|vacancy\s+for(?:\s+a|an)?|vacancies\s+for(?:\s+a|an)?|position\s+for(?:\s+a|an)?|search(?:ing)?\s+for(?:\s+a|an)?|\w{2,6}\s+(?:as\s+a|as\s+an|for\s+a|for\s+an)|(?:job\s+)?title\s*[:：]\s*[:：]?)\s+)/i;
+  /^(?:(?:we\s+are\s+|we're\s+)?(?:looking\s+for(?:\s+(?:a|an|the|role\s+of))?|hiring(?:\s+for)?(?:\s+a|an)?|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?|requirement\s+for(?:\s+a|an)?|opening(?:s)?\s+for(?:\s+a|an)?|need(?:ed|ing)?\s+(?:a|an)?|vacancy\s+for(?:\s+a|an)?|vacancies\s+for(?:\s+a|an)?|position\s+for(?:\s+a|an)?|search(?:ing)?\s+for(?:\s+a|an)?|as\s+(?:a|an)\s+|(?:\w{2,6}\s+)?(?:as\s+a|as\s+an|for\s+a|for\s+an)|(?:job\s+)?title\s*[:：]\s*[:：]?)\s*)/i;
 
 const stripTitlePrefix = (line: string): string => {
   const match = TITLE_PREFIX_RE.exec(line);
-  const cleaned = match ? line.slice(match[0].length).trim() : line;
+  let cleaned = match ? line.slice(match[0].length).trim() : line;
   
   // Remove markdown formatting (asterisks, underscores)
-  return cleaned
+  cleaned = cleaned
     .replace(/\*+/g, '')  // Remove bold/italic asterisks
     .replace(/_+/g, '')   // Remove bold/italic underscores
     .replace(/\s+/g, ' ') // Normalize whitespace
     .trim();
+  
+  // Extract only the title part before first comma or long clause
+  // Job titles should be concise, not full sentences
+  const commaIndex = cleaned.indexOf(',');
+  if (commaIndex > 0 && commaIndex < 100) {
+    cleaned = cleaned.slice(0, commaIndex).trim();
+  }
+  
+  // Also stop at common separators that indicate description starts
+  const separators = [' - you ', ' – you ', ' — you ', '. You ', ', you '];
+  for (const sep of separators) {
+    const sepIndex = cleaned.toLowerCase().indexOf(sep.toLowerCase());
+    if (sepIndex > 10) {  // Must have at least some title before separator
+      cleaned = cleaned.slice(0, sepIndex).trim();
+      break;
+    }
+  }
+  
+  // Remove trailing punctuation
+  cleaned = cleaned.replace(/[,;:–—-]+$/, '').trim();
+  
+  return cleaned;
 };
 
 const extractTitle = (lines: string[]): string | null => {
@@ -209,7 +231,11 @@ const extractTitle = (lines: string[]): string | null => {
     "role",
     "designation",
   ]);
-  if (labeled) return cap(stripTitlePrefix(labeled), 300);
+  if (labeled) {
+    const cleaned = stripTitlePrefix(labeled);
+    // Enforce maximum length of 100 characters for job titles
+    return cap(cleaned, 100);
+  }
 
   for (const line of lines.slice(0, 8)) {
     if (line.length > 120) continue;
@@ -220,10 +246,17 @@ const extractTitle = (lines: string[]): string | null => {
     if (/\b(company|location|salary|experience|employment)\s*:/i.test(line)) {
       continue;
     }
-    if (line.split(/\s+/).length > 18) continue;
     if (!/[a-z]/i.test(line)) continue;
 
-    return cap(stripTitlePrefix(line), 300);
+    // Try cleaning first, then check word count
+    const cleaned = stripTitlePrefix(line);
+    const wordCount = cleaned.split(/\s+/).length;
+    
+    // Job titles are typically 2-10 words after cleaning
+    if (wordCount <= 12 && cleaned.length >= 3) {
+      // Enforce maximum length of 100 characters for job titles
+      return cap(cleaned, 100);
+    }
   }
 
   return null;

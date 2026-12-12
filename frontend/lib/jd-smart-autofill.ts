@@ -679,10 +679,10 @@ function parseDateToInputValue(raw: string): string | undefined {
 }
 
 const TITLE_PREFIX_RE =
-  /^(?:(?:we\s+are\s+|we're\s+)?(?:looking\s+for(?:\s+(?:a|an|the|role\s+of))?|hiring(?:\s+for)?(?:\s+a|an)?|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?|requirement\s+for(?:\s+a|an)?|opening(?:s)?\s+for(?:\s+a|an)?|need(?:ed|ing)?\s+(?:a|an)?|vacancy\s+for(?:\s+a|an)?|vacancies\s+for(?:\s+a|an)?|position\s+for(?:\s+a|an)?|search(?:ing)?\s+for(?:\s+a|an)?|\w{2,6}\s+(?:as\s+a|as\s+an|for\s+a|for\s+an))\s+)/i;
+  /^(?:(?:we\s+are\s+|we're\s+)?(?:looking\s+for(?:\s+(?:a|an|the|role\s+of))?|hiring(?:\s+for)?(?:\s+a|an)?|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?|requirement\s+for(?:\s+a|an)?|opening(?:s)?\s+for(?:\s+a|an)?|need(?:ed|ing)?\s+(?:a|an)?|vacancy\s+for(?:\s+a|an)?|vacancies\s+for(?:\s+a|an)?|position\s+for(?:\s+a|an)?|search(?:ing)?\s+for(?:\s+a|an)?|as\s+(?:a|an)\s+|(?:\w{2,6}\s+)?(?:as\s+a|as\s+an|for\s+a|for\s+an)|(?:job\s+)?title\s*[:：]\s*[:：]?)\s*)/i;
 
 function cleanTitle(rawTitle: string): string {
-  const stripped = stripInlineMarkdown(rawTitle)
+  let stripped = stripInlineMarkdown(rawTitle)
     .replace(/^#{1,6}\s*/, "")
     .replace(
       /\s*\((?:remote|hybrid|on[- ]?site|full[- ]?time|contract|permanent)\)\s*$/i,
@@ -690,8 +690,38 @@ function cleanTitle(rawTitle: string): string {
     )
     .replace(/[.;,]+$/, "")
     .trim();
+  
+  // Strip common prefixes
   const prefixMatch = TITLE_PREFIX_RE.exec(stripped);
-  return prefixMatch ? stripped.slice(prefixMatch[0].length).trim() : stripped;
+  if (prefixMatch) {
+    stripped = stripped.slice(prefixMatch[0].length).trim();
+  }
+  
+  // Extract only the title part before first comma or long clause
+  const commaIndex = stripped.indexOf(',');
+  if (commaIndex > 0 && commaIndex < 100) {
+    stripped = stripped.slice(0, commaIndex).trim();
+  }
+  
+  // Stop at common separators that indicate description starts
+  const separators = [' - you ', ' – you ', ' — you ', '. You ', ', you '];
+  for (const sep of separators) {
+    const sepIndex = stripped.toLowerCase().indexOf(sep.toLowerCase());
+    if (sepIndex > 10) {
+      stripped = stripped.slice(0, sepIndex).trim();
+      break;
+    }
+  }
+  
+  // Remove trailing punctuation
+  stripped = stripped.replace(/[,;:–—-]+$/, '').trim();
+  
+  // Enforce maximum length of 100 characters
+  if (stripped.length > 100) {
+    stripped = stripped.slice(0, 100).trim();
+  }
+  
+  return stripped;
 }
 
 function extractJobTitle(
@@ -717,7 +747,10 @@ function extractJobTitle(
     }
     const normalized = cleanHeadingText(trimmed).toLowerCase();
     if (GENERIC_HEADER_LINES.has(normalized)) continue;
-    if (trimmed.length >= 3 && trimmed.length <= 95 && !/[.!?]$/.test(trimmed)) {
+    
+    // Stricter length and word count checks for job titles
+    const wordCount = trimmed.split(/\s+/).length;
+    if (trimmed.length >= 3 && trimmed.length <= 120 && wordCount <= 12 && !/[.!?]$/.test(trimmed)) {
       return cleanTitle(trimmed);
     }
     break;
