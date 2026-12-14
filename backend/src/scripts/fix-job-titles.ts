@@ -111,16 +111,6 @@ async function fixJobTitles() {
         }
       }
 
-      // Try to re-extract from job description if still bad
-      if ((newTitle === oldTitle || hasIssues(newTitle)) && job.jobDescription) {
-        const extracted = extractJobDescriptionFieldsWithRules(
-          job.jobDescription
-        );
-        if (extracted.jobTitle && extracted.jobTitle !== oldTitle) {
-          newTitle = extracted.jobTitle;
-        }
-      }
-
       // If extraction didn't help or no JD, manually strip the prefix
       if (newTitle === oldTitle || hasPrefix(newTitle)) {
         for (const pattern of TITLE_PREFIX_PATTERNS) {
