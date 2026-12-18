@@ -9,7 +9,11 @@
 
 import mongoose from "mongoose";
 import Job from "../models/Job";
-import { extractJobDescriptionFieldsWithRules } from "../services/jdRuleParser.service";
+import {
+  extractJobDescriptionFieldsWithRules,
+  extractRoleFromProse,
+  isNonTitleHeadingOrMetadata,
+} from "../services/jdRuleParser.service";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -41,11 +45,21 @@ const cleanMarkdown = (title: string): string => {
 };
 
 const isMetadataOrGreeting = (title: string): boolean => {
-  return /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|dear|exp:|budget|[–\-—])/i.test(title);
+  return isNonTitleHeadingOrMetadata(title) ||
+    /^untitled$/i.test(title.trim()) ||
+    /^(deployment(?:\s+type)?|work\s+mode|engagement|domain|contract\s+duration|start\s+date|joining\s+date|location|good\s+morning|hello|hi\s+team|greetings|dear|exp:|budget|[–\-—])/i.test(title) ||
+    /\byou\s+will\s+be\b/i.test(title) ||
+    /\bwill\s+be\s+(based|responsible|working|located)\b/i.test(title);
 };
 
 const hasIssues = (title: string): boolean => {
-  return hasPrefix(title) || /[*_]/.test(title) || isMetadataOrGreeting(title);
+  return (
+    hasPrefix(title) ||
+    /[*_]/.test(title) ||
+    isMetadataOrGreeting(title) ||
+    /^(?:job\s+description|jd)\s*[:：\-–—]/i.test(title) ||
+    /^(?:giving|building|developing|managing|creating|maintaining|ensuring|stakeholder)\b/i.test(title)
+  );
 };
 
 const extractFirstSentence = (text: string): string => {
@@ -64,20 +78,11 @@ async function fixJobTitles() {
     await mongoose.connect(MONGODB_URI);
     console.log("Connected to MongoDB");
 
-    // Find jobs with problematic titles (prefixes, markdown, or metadata-like titles)
-    const jobs = await Job.find({
-      $or: [
-        { jobTitle: /^as\s+a\s+/i },
-        { jobTitle: /^as\s+an\s+/i },
-        { jobTitle: /^hiring\s+for\s+/i },
-        { jobTitle: /^looking\s+for\s+/i },
-        { jobTitle: /^\w{2,6}\s+as\s+a\s+/i },
-        { jobTitle: /[*_]/ },  // Contains markdown formatting
-        { jobTitle: /^(deployment\s+type|work\s+mode|location|good\s+morning|hello|hi\s+team|greetings|budget|exp:)/i },  // Metadata or greetings
-        { jobTitle: /^[–\-—]/ },  // Starts with dash
-        { jobTitle: /^(?:job\s+)?title\s*[:：]/i },  // Job Title:, Title:
-      ],
-    }).select("jobId jobTitle jobDescription publicJD mandatorySkills");
+    // Find all jobs and filter in memory using the unified issue detector
+    const allJobs = await Job.find({}).select(
+      "jobId jobTitle jobDescription publicJD responsibilities mandatorySkills"
+    );
+    const jobs = allJobs.filter((job) => hasIssues(job.jobTitle));
 
     console.log(`\nFound ${jobs.length} jobs with problematic titles\n`);
 
@@ -100,30 +105,55 @@ async function fixJobTitles() {
 
       let newTitle = oldTitle;
 
+      // Re-extract with the updated parser from the stored JD text first
+      // (handles metadata/heading/fragment titles like "Deployment Type:
+      // Onsite", "Engagement: Contract", "Key Responsibilities").
+      const storedText = [job.publicJD ?? "", job.responsibilities ?? ""]
+        .filter(Boolean)
+        .join("\n");
+      if (storedText) {
+        const reExtracted = extractJobDescriptionFieldsWithRules(storedText).jobTitle;
+        if (reExtracted && reExtracted !== oldTitle && !hasIssues(reExtracted)) {
+          newTitle = reExtracted;
+        }
+      }
+
+      // Try "looking for a <Role>" inside stored text when rule parser had no standalone title line
+      if (newTitle === oldTitle && storedText) {
+        const roleMatch = extractRoleFromProse(storedText);
+        if (roleMatch && !hasIssues(roleMatch)) {
+          newTitle = roleMatch;
+        }
+      }
+
       // Try to re-extract from publicJD first (for manually created jobs)
-      if (job.publicJD) {
+      if (newTitle === oldTitle && job.publicJD) {
         const firstLine = job.publicJD.split(/\r?\n/)[0]?.trim();
         if (firstLine && firstLine.length > 3 && firstLine.length < 120) {
           // Check if first line looks like a title (not a sentence, not too long)
-          if (!/[.!?]$/.test(firstLine) && firstLine.split(/\s+/).length <= 10) {
+          if (!/[.!?]$/.test(firstLine) && firstLine.split(/\s+/).length <= 10 && !hasIssues(firstLine)) {
             newTitle = firstLine;
           }
         }
       }
 
-      // If extraction didn't help or no JD, manually strip the prefix
+      // If extraction didn't help or no JD, manually strip the prefix when applicable
       if (newTitle === oldTitle || hasPrefix(newTitle)) {
-        for (const pattern of TITLE_PREFIX_PATTERNS) {
-          if (pattern.test(newTitle)) {
-            newTitle = newTitle.replace(pattern, "").trim();
-            break;
+        if (hasPrefix(newTitle)) {
+          for (const pattern of TITLE_PREFIX_PATTERNS) {
+            if (pattern.test(newTitle)) {
+              newTitle = newTitle.replace(pattern, "").trim();
+              break;
+            }
           }
-        }
-        
-        // Extract up to comma or first clause
-        const commaIndex = newTitle.indexOf(",");
-        if (commaIndex > 0 && commaIndex < 100) {
-          newTitle = newTitle.slice(0, commaIndex).trim();
+
+          // Extract up to comma or first clause
+          const commaIndex = newTitle.indexOf(",");
+          if (commaIndex > 0 && commaIndex < 100) {
+            newTitle = newTitle.slice(0, commaIndex).trim();
+          }
+        } else if (isMetadataOrGreeting(newTitle) || hasIssues(newTitle)) {
+          newTitle = "";
         }
       }
 
@@ -138,10 +168,14 @@ async function fixJobTitles() {
         newTitle = newTitle[0].toUpperCase() + newTitle.slice(1);
       }
       
-      // If still empty or too short, try to infer from skills
-      if (!newTitle || newTitle.length < 3) {
+      // If still empty or too short or still invalid, try to infer from JD / skills
+      if (!newTitle || newTitle.length < 3 || hasIssues(newTitle)) {
         const skills = job.mandatorySkills || [];
-        if (skills.includes("Python") && skills.includes("Artificial Intelligence")) {
+        if (skills.includes("Golang") && (skills.includes("React.js") || skills.includes("PostgreSQL"))) {
+          newTitle = /backend-focused/i.test(storedText)
+            ? "Backend Engineer (Golang, React & AWS)"
+            : "Golang / React Full Stack Engineer";
+        } else if (skills.includes("Python") && skills.includes("Artificial Intelligence")) {
           newTitle = "AI/ML Engineer";
         } else if (skills.includes("React.js") || skills.includes("TypeScript")) {
           newTitle = "Full Stack Developer";

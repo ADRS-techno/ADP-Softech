@@ -1006,7 +1006,7 @@ test("job routes scope recruiter list and mutations to JWT ownership", async (co
     token,
   });
   assert.equal(deleted.status, 200);
-  assert.equal(seenFilters.length, 5);
+  assert.equal(seenFilters.length, 6);
   assert.ok(seenFilters.every((filter) => filter.recruiterOwner === USER_ID));
 
   context.mock.method(

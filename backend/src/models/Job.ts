@@ -59,11 +59,21 @@ const jobSchema = new Schema<IJob>(
       required: true,
       trim: true,
       maxlength: [100, "Job title cannot exceed 100 characters"],
-      validate: {
+       validate: {
         validator: function(v: string) {
-          // Validate that title is not a full sentence (no period in middle)
-          const hasMiddlePeriod = /\.\s+[A-Z]/.test(v);
-          return !hasMiddlePeriod;
+          // Reject full sentences ("We build APIs. Looking for engineers")
+          // but allow title abbreviations/initials ("Sr. OT Developer",
+          // "Jr. Analyst", "Dr. Smith", "J. R. Engineer").
+          const abbreviations = new Set([
+            "sr", "jr", "dr", "mr", "mrs", "ms", "prof", "st",
+          ]);
+          for (const match of v.matchAll(/([A-Za-z]+)\.\s+(?=[A-Z])/g)) {
+            const word = match[1].toLowerCase();
+            if (word.length > 1 && !abbreviations.has(word)) {
+              return false;
+            }
+          }
+          return true;
         },
         message: "Job title appears to be a full sentence - please use only the role title"
       }

@@ -593,7 +593,7 @@ export function ResumeSubmissionForm() {
               Selected job
             </p>
             <p className="mt-1 font-semibold text-slate-950">
-              {selectedJobTitle || "Verifying position details..."}
+              {selectedJobTitle ? `${selectedJobTitle} (verifying details...)` : "Verifying position details..."}
             </p>
             <p className="mt-1 text-sm text-slate-600">Job ID: {selectedJobId}</p>
           </div>

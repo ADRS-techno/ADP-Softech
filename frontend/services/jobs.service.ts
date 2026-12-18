@@ -2,6 +2,7 @@ import { apiRequest, apiUpload } from "@/services/api-client";
 import type {
   ApiJob,
   BackendJobStatus,
+  BackendWorkMode,
   CreateJobPayload,
 } from "@/types/api";
 
@@ -95,15 +96,24 @@ export async function extractJobDescriptionText(file: File): Promise<string> {
 
 export type ParsedJobDescriptionFields = {
   jobTitle: string | null;
+  jobCode: string | null;
+  department: string | null;
   employmentType: string | null;
+  workMode: BackendWorkMode | null;
   experienceMin: number | null;
   experienceMax: number | null;
   location: string | null;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  currency: string | null;
   skills: string[];
   education: string | null;
   responsibilities: string | null;
+  requirements: string | null;
   description: string | null;
+  companyName: string | null;
   numberOfOpenings: number | null;
+  benefits: string | null;
 };
 
 type ParseJobDescriptionResponse = {
@@ -119,5 +129,23 @@ export async function parseJobDescriptionText(
     method: "POST",
     body: { text },
   });
+  return response.jobDescription;
+}
+
+/**
+ * Parse an uploaded JD file in a single request. The backend extracts the
+ * document text and parses it server-side; going through
+ * extract-then-parse in two round trips loses the file context and doubles
+ * the failure modes.
+ */
+export async function parseJobDescriptionFile(
+  file: File,
+): Promise<ParsedJobDescriptionFields> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await apiUpload<ParseJobDescriptionResponse>(
+    "/jobs/parse",
+    formData,
+  );
   return response.jobDescription;
 }
