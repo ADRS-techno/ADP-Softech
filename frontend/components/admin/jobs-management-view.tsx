@@ -11,7 +11,9 @@ import {
   deleteJob,
   getJobs,
   parseJobDescriptionText,
+  parseJobDescriptionFile,
   updateJob,
+  type ParsedJobDescriptionFields,
 } from "@/services/jobs.service";
 import type {
   ApiJob,
@@ -46,111 +48,442 @@ const jobStatuses = Object.keys(jobStatusLabel) as BackendJobStatus[];
  *
  * Auto-detects format (in priority order):
  *   1. Quote-delimited blocks — each job wrapped in "..." (WhatsApp / Telegram
- *      copy-paste style). Handles both "content" on one line and multi-line
- *      blocks where the opening/closing quote is on its own line.
+ *      copy-paste style). Only applies when the text *starts* with a quote so
+ *      a quoted phrase inside a normal JD is never mistaken for a wrapper.
  *   2. Explicit separator lines — ---, ===, ***, ___ on their own line.
- *   3. Three or more consecutive blank lines.
+ *   3. Otherwise the whole paste is a single job. Blank lines are section
+ *      spacing inside one JD, never a job boundary: splitting on them
+ *      shredded single JDs into one garbage job per section.
  */
-function splitJdBlocks(raw: string): string[] {
-  const text = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const lines = text.split("\n").map((l) => l.trimEnd());
+const DATE_ONLY_BLOCK_RE =
+  /^(?:\d{1,4}[\s./-]\d{1,2}[\s./-]\d{1,4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4})$/;
 
-  // ── Strategy 1: quote-delimited blocks ──────────────────────────────────
+const isMeaningfulJdBlock = (block: string): boolean => {
+  const trimmed = block.trim();
+  if (!trimmed) return false;
+  if (DATE_ONLY_BLOCK_RE.test(trimmed)) return false;
+  return /[a-z]/i.test(trimmed);
+};
+
+/**
+ * Parse spreadsheet TSV or WhatsApp-style quoted blocks into individual JDs.
+ * Handles Excel/Sheets multi-line cells wrapped in "..." with "" escapes
+ * and trailing tab-separated columns (e.g. `"\t07-  12 - 2026`).
+ */
+function splitQuotedBlocks(text: string): string[] {
   const blocks: string[] = [];
-  let current: string[] = [];
-  let inBlock = false;
+  let i = 0;
+  const len = text.length;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const startsWithQuote =
-      trimmed.startsWith('"') || trimmed.startsWith("\u201c");
-    const isQuoteOnly =
-      trimmed === '"' ||
-      trimmed === "\u201c" ||
-      trimmed === "\u201d" ||
-      trimmed === "\u201e";
+  const skipTrailingTsvColumns = () => {
+    while (i < len && text[i] !== "\n") {
+      i += 1;
+    }
+    if (i < len && text[i] === "\n") i += 1;
+  };
 
-    if (!inBlock) {
-      if (startsWithQuote) {
-        inBlock = true;
-        const afterQuote = trimmed.slice(1).trim();
-        if (afterQuote.length > 0) {
-          // Opening quote and content on the same line
-          if (afterQuote.endsWith('"') || afterQuote.endsWith("\u201d")) {
-            const content = afterQuote.slice(0, -1).trim();
-            if (content.length > 20) blocks.push(content);
-            inBlock = false;
-          } else {
-            current.push(afterQuote);
+  while (i < len) {
+    // Skip blank lines and whitespace between blocks
+    while (i < len && (text[i] === " " || text[i] === "\t" || text[i] === "\n")) {
+      i += 1;
+    }
+    if (i >= len) break;
+
+    const ch = text[i];
+    if (ch === '"' || ch === "\u201c") {
+      const isCurly = ch === "\u201c";
+      const closeChar = isCurly ? "\u201d" : '"';
+      i += 1;
+      let current = "";
+
+      while (i < len) {
+        const cur = text[i];
+        if (!isCurly && cur === '"' && text[i + 1] === '"') {
+          current += '"';
+          i += 2;
+          continue;
+        }
+        if (cur === closeChar) {
+          // Close the quoted cell when the quote ends the line/column/block
+          const next = text[i + 1];
+          if (
+            next === undefined ||
+            next === "\t" ||
+            next === "\n" ||
+            /^[ \t]*(?:\n|$)/.test(text.slice(i + 1, i + 20))
+          ) {
+            i += 1;
+            skipTrailingTsvColumns();
+            break;
           }
         }
-        // else: quote-only opening line — wait for content
+        current += cur;
+        i += 1;
       }
-    } else {
-      if (isQuoteOnly) {
-        // Closing quote on its own line
-        const block = current.join("\n").trim();
-        if (block.length > 20) blocks.push(block);
-        current = [];
-        inBlock = false;
-      } else if (startsWithQuote && current.length > 0) {
-        // Next block's opening quote — close the current block, start the next
-        const block = current.join("\n").trim();
-        if (block.length > 20) blocks.push(block);
-        current = [];
-        const afterQuote = trimmed.slice(1).trim();
-        if (afterQuote.length > 0) current.push(afterQuote);
-        // inBlock stays true
-      } else {
-        current.push(line);
+
+      const cleaned = current.trim();
+      if (isMeaningfulJdBlock(cleaned)) {
+        blocks.push(cleaned);
       }
+      continue;
     }
-  }
-  // Flush any remaining open block
-  if (current.length > 0) {
-    const block = current.join("\n").trim();
-    if (block.length > 20) blocks.push(block);
+
+    // Unquoted single-line row (strip trailing tab-separated columns)
+    let lineEnd = text.indexOf("\n", i);
+    if (lineEnd === -1) lineEnd = len;
+    const rawLine = text.slice(i, lineEnd);
+    const firstCol = rawLine.split("\t")[0]?.trim() ?? "";
+    if (isMeaningfulJdBlock(firstCol)) {
+      blocks.push(firstCol);
+    }
+    i = lineEnd + 1;
   }
 
-  if (blocks.length > 1) return blocks;
+  return blocks;
+}
+
+function splitJdBlocks(raw: string): string[] {
+  const text = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const trimmedText = text.trim();
+  if (!trimmedText) return [];
+  const lines = text.split("\n").map((l) => l.trimEnd());
+
+  // ── Strategy 1: quote-delimited blocks (Excel/Sheets TSV & WhatsApp) ───
+  const firstLine = lines.find((l) => l.trim().length > 0)?.trim() ?? "";
+  const startsWithQuote =
+    firstLine.startsWith('"') || firstLine.startsWith("\u201c");
+
+  if (startsWithQuote) {
+    const blocks = splitQuotedBlocks(text);
+    if (blocks.length > 0) return blocks;
+  }
 
   // ── Strategy 2: explicit separator lines (---, ===, ***, ___) ───────────
   const dashBlocks = text
     .split(/^[-=*_]{3,}\s*$/m)
     .map((b) => b.trim())
-    .filter((b) => b.length > 0);
+    .filter((b) => isMeaningfulJdBlock(b));
   if (dashBlocks.length > 1) return dashBlocks;
 
-  // ── Strategy 3: three or more consecutive blank lines ───────────────────
-  const blankBlocks = text
-    .split(/\n{3,}/)
-    .map((b) => b.trim())
-    .filter((b) => b.length > 0);
-  return blankBlocks.length > 0 ? blankBlocks : [];
+  // ── Strategy 3: one job ──────────────────────────────────────────────────
+  return [trimmedText];
 }
 
-function mapEmploymentType(raw: string | null): BackendEngagementType {
-  if (!raw) return "other";
-  const lower = raw.toLowerCase();
-  if (lower.includes("contract_to_hire") || lower.includes("contract to hire"))
-    return "contract_to_hire";
-  if (lower.includes("contract")) return "contract";
-  if (lower.includes("permanent") || lower.includes("full") || lower.includes("perm"))
-    return "permanent";
-  return "other";
-}
+function mapEmploymentType(
+  raw: string | null,
+  rawText?: string | null,
+): BackendEngagementType {
+  const fromValue = (value: string): BackendEngagementType | null => {
+    const lower = value.toLowerCase();
+    if (lower.includes("contract_to_hire") || lower.includes("contract to hire") || lower.includes("c2h"))
+      return "contract_to_hire";
+    if (/\bpart[\s-]*time\b/.test(lower)) return "other";
+    if (lower.includes("freelance") || lower.includes("intern") || /\btemp\b/.test(lower))
+      return "other";
+    if (lower.includes("contract")) return "contract";
+    if (
+      lower.includes("permanent") ||
+      lower.includes("full") ||
+      lower.includes("perm") ||
+      lower.includes("fte") ||
+      lower.includes("regular") ||
+      lower.includes("direct hire")
+    )
+      return "permanent";
+    return null;
+  };
 
-function jobStatusTone(
-  status: BackendJobStatus,
-): "neutral" | "success" | "warning" | "hold" | "danger" | "info" {
-  switch (status) {
-    case "active":   return "success";
-    case "draft":    return "neutral";
-    case "on_hold":  return "hold";
-    case "closed":   return "danger";
-    case "archived": return "warning";
-    default:         return "neutral";
+  if (raw) {
+    const mapped = fromValue(raw);
+    if (mapped) return mapped;
   }
+
+  // AI/paser left it empty: look for explicit wording in the raw JD
+  // (label lines first, then the full text). Contract wording still wins
+  // so "Engagement: Contract" jobs stay Contract.
+  if (rawText) {
+    const labeled = rawText.match(
+      /^(?:engagement(?:\s+type)?|employment\s+type|job\s+type|type\s+of\s+engagement)\s*[:\-–—]\s*(.+)$/im
+    );
+    const fromLabel = labeled ? fromValue(labeled[1]) : null;
+    if (fromLabel) return fromLabel;
+    const fromText = fromValue(rawText);
+    if (fromText) return fromText;
+  }
+
+  // No wording anywhere: these are permanent full-time roles by default,
+  // not "Other".
+  return "permanent";
+}
+
+/**
+ * Reduce a title to ONLY the job title: first line, no greeting/label/
+ * hiring prefixes, no trailing Exp/Location/Salary clauses or "| junk".
+ */
+function cleanJobTitleText(value: string | null | undefined): string {
+  if (!value) return "";
+
+  let title = (value.split("\n")[0] ?? "")
+    .replace(/\*+/g, "")
+    .replace(/^[\s#>*•\-–—"“”]+/, "")
+    .replace(/["”]+$/, "")
+    .trim();
+  if (!title) return "";
+
+  for (let i = 0; i < 3; i += 1) {
+    const before = title;
+    title = title
+      .replace(
+        /^(?:good\s+(?:morning|afternoon|evening|day)(?:\s+(?:team|all|everyone|folks))?|hello|hi|hey|greetings|dear\s+(?:team|hiring(?:\s+manager)?|sir|madam|all))\b\s*[,:\-–—]*\s*/i,
+        ""
+      )
+      .replace(/^(?:job\s+title|title|position|role|designation|post|job\s+description|jd)\s*[:：\-–—]\s*/i, "")
+      .replace(
+        /^(?:we\s+are\s+|we're\s+)?(?:looking\s+for|hiring(?:\s+for)?|searching\s+for|need(?:ed|ing)?|opening\s+for|urgent(?:ly)?\s+(?:requirement|opening|hiring)(?:\s+for)?)\s+(?:a|an|the\s+)?(?:roles?\s+of\s+)?/i,
+        ""
+      )
+      .trim();
+    if (title === before) break;
+  }
+
+  if (!title) return "";
+
+  // A metadata line is never a title: "Deployment Type: Onsite",
+  // "Engagement: Contract", "Domain: FinTech", "Location: Pune", ...
+  const metadataLabel = title.match(/^([A-Za-z][A-Za-z\s/&+-]{0,40}?)\s*[:：]\s*\S/);
+  if (metadataLabel) {
+    const label = metadataLabel[1].trim().toLowerCase().replace(/\s+/g, " ");
+    const metadataLabels = new Set([
+      "deployment type", "deployment", "work mode", "mode of work",
+      "location type", "employment type", "job type", "work type",
+      "engagement", "engagement type", "domain", "contract duration",
+      "location", "work location", "exp", "experience", "salary", "ctc",
+      "budget", "rate", "compensation", "pay", "skills", "skill", "skill set",
+      "mandatory skills", "required skills", "preferred skills", "technical skills",
+      "key skills", "good to have", "nice to have", "must have", "should have",
+      "start date", "joining date", "rounds of interview", "interview rounds",
+      "additional information", "department", "company", "company name", "client",
+      "notice period", "shift", "shift timing", "shift timings", "timing", "timings",
+      "time zone", "timezone", "duration", "openings", "type", "mode",
+      "qualification", "qualifications", "education", "job code", "job id",
+    ]);
+    if (metadataLabels.has(label)) return "";
+  }
+
+  // Section and skill headings are never titles.
+  if (
+    /^(?:(?:mandatory|required|preferred|desired|key|core|primary|secondary|essential|additional|optional|technical|soft|must[\s-]+have|nice[\s-]+to[\s-]+have|good[\s-]+to[\s-]+have)\s+(?:skills?|qualifications?|requirements?|competencies|capabilities|criteria)|skills?\s+(?:required|preferred|set|matrix|summary)|skills?|skill\s*set|nice\s+to\s+have|good\s+to\s+have|must[\s-]+have|should\s+have|(?:key|core|main|primary|role|job)?\s*(?:responsibilities|requirements|qualifications?|duties|benefits|perks)|(?:job|role|position)\s+(?:description|summary|overview)|about(?:\s+(?:the\s+role|the\s+project|us|company))?|overview|summary|education|eligibility|additional\s+information|screening\s+criteria|candidate\s+submission\s+details)\s*(?:\([^)]*\))?\s*:?$/i.test(
+      title
+    )
+  ) {
+    return "";
+  }
+
+  if (
+    /^(?:good\s+(?:morning|afternoon|evening|day)|hello|hi|hey|greetings|dear)\b/i.test(title)
+  ) {
+    return "";
+  }
+
+  title = title
+    .replace(/,?\s*\byou\s+will\s+be\b.*$/i, "")
+    .replace(/,?\s*\bwill\s+be\s+(based|responsible|working|located)\b.*$/i, "")
+    .replace(/\s+(?:exp|experience|location|salary|ctc|budget|notice\s+period)\s*[:\-–—].*$/i, "")
+    .replace(/\s*[-–—|•·]\s*(?:exp|experience|location|salary|ctc|budget|remote|hybrid|onsite|on-site|notice|skills?|shift|timings?|duration)\b.*$/i, "")
+    .replace(/\s*[-–—|•·]\s*\d+\s*\+?\s*(?:years?|yrs?)\b.*$/i, "")
+    .replace(/\s*[-–—|•·]\s*\d+[kl]?\s*(?:pm|lpm)\b.*$/i, "")
+    .replace(/\s*\|\s*.*$/, "")
+    .replace(/\+(?=[A-Za-z])/g, "+ ")
+    .replace(/\s+/g, " ")
+    .replace(/[\s\-–—,;:]+$/, "")
+    .trim();
+
+  if (!title || title.length < 3) return "";
+  if (/^(job|title|position|role|opening|vacancy)$/i.test(title)) return "";
+  if (title.split(/\s+/).length > 10) title = title.split(/\s+/).slice(0, 10).join(" ");
+  return title.slice(0, 100).replace(/[\s\-–—,;:]+$/, "");
+}
+
+const UNNECESSARY_JD_LINE_RE =
+  /^(?:deployment(?:\s+type)?|engagement|domain|mode\s+of\s+work|location\s+type|exp(?:erience)?|location|work\s+location|job\s+location|base\s+location|salary|ctc|budget|compensation|pay(?:\s+range)?|package|role|position|job\s+title|title|designation|department|company(?:\s+name)?|client|employment\s+type|job\s+type|work\s+mode|shift|timings?|duration|notice\s+period|skills?|skill\s+set|openings?|number\s+of\s+openings|job\s+code|job\s+id|job\s+reference|email|phone|contact|bond)\b\s*[:\-–—*]/i;
+
+/**
+ * Remove everything that is not job content from a JD body block:
+ * greetings, sign-offs, separators, markdown emphasis and metadata
+ * lines (their values already live in their own fields).
+ */
+function cleanDescriptionText(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+
+  const rawLines = value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const kept: string[] = [];
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const line = rawLines[i];
+    if (/^[-=*_~]{3,}$/.test(line)) continue;
+    if (/^(?:good\s+(?:morning|afternoon|evening|day)|hello\b|hi\s+(team|there|all|everyone)|dear\s+(hiring|team|sir|madam|all)|greetings\b|hey\s+(there|team|all))/i.test(line)) continue;
+    if (UNNECESSARY_JD_LINE_RE.test(line)) continue;
+    if (/^(?:thanks(?:\s+you)?|thank\s+you|regards|best\s+regards|warm\s+regards|cheers|sincerely)\b/i.test(line)) {
+      const next = rawLines[i + 1];
+      if (next && next.split(/\s+/).length <= 4 && !/[.!?]$/.test(next)) i += 1;
+      continue;
+    }
+    kept.push(line);
+  }
+
+  const cleaned = kept
+    .join("\n")
+    .replace(/\*\*+/g, "")
+    .replace(/__+/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return cleaned || undefined;
+}
+
+/**
+ * Remove lines that are just the job title (bare or labelled) from a body
+ * block — the title belongs in the backend jobTitle field only, wherever
+ * it appeared in the JD (including at the very end).
+ */
+function removeTitleLines(
+  value: string | undefined,
+  title: string
+): string | undefined {
+  if (!value || !title) return value;
+  const normalize = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/^(?:job\s+title|title|position|role|designation|post)\s*[:\-–—]\s*/, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const titleKey = normalize(title);
+  if (!titleKey) return value;
+  const kept = value
+    .split("\n")
+    .filter((line) => normalize(line) !== titleKey)
+    .join("\n")
+    .trim();
+  return kept || undefined;
+}
+
+function workModeFromText(value: string | null | undefined): BackendWorkMode | null {
+  if (!value) return null;
+  const lower = value.toLowerCase();
+  const hasHybrid = /\bhybrid\b/.test(lower);
+  const hasOnsite = /\b(on[\s-]*site|work\s+from\s+office|wfo)\b/.test(lower);
+  // "(WFO/Hybrid)" means hybrid working, not a plain onsite job.
+  if (hasHybrid && hasOnsite) return "hybrid";
+  if (hasOnsite) return "onsite";
+  if (hasHybrid) return "hybrid";
+  if (/\bremote\b/.test(lower)) return "remote";
+  return null;
+}
+
+function cleanLocationText(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const result = value
+    .trim()
+    .replace(/^[\s#>*•\-–—"“”]+/, "")
+    .split(/\s*\*\s*/)[0]
+    .replace(/[.]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return result || undefined;
+}
+
+/**
+ * Deployment type for a parsed JD. Priority: the parser's workMode, an
+ * explicit "Deployment Type:"/"Work Mode:" line in the raw JD, mode
+ * keywords in location/employment type, then Onsite for any concrete
+ * location (a city is an onsite job, never Hybrid by default).
+ */
+function mapWorkMode(
+  parsed: ParsedJobDescriptionFields & { rawJdText?: string },
+  rawText?: string | null,
+  fallback?: BackendWorkMode,
+): BackendWorkMode {
+  // 1. Explicit deployment line in the raw JD ("Deployment Type: Onsite",
+  //    "Work Mode: Remote", a standalone mode line) always wins.
+  const raw = rawText ?? parsed.rawJdText;
+  if (raw) {
+    const labeled = raw.match(
+      /^(?:deployment\s+type|work\s+mode|mode\s+of\s+work|working\s+mode|location\s+type|job\s+mode)\s*[:\-–—]\s*(.+)$/im
+    );
+    const fromRaw = workModeFromText(labeled?.[1]) ?? workModeFromText(raw.match(/^(remote|hybrid|onsite|on-site)$/im)?.[1]);
+    if (fromRaw) return fromRaw;
+  }
+
+  // 2. Mode keywords in the parsed location / employment type.
+  const fromFields =
+    workModeFromText(parsed.location) ?? workModeFromText(parsed.employmentType);
+  if (fromFields) return fromFields;
+
+  // 3. AI said Remote -> trust it.
+  if (parsed.workMode === "remote") return "remote";
+
+  // 4. Concrete location (city) with no remote/hybrid wording = Onsite.
+  //    This also corrects a guessed "hybrid" for city jobs.
+  const location = parsed.location?.trim();
+  if (location && !/^tbd$/i.test(location)) return "onsite";
+
+  // 5. AI's onsite/hybrid, then the caller's fallback, then Onsite.
+  if (
+    parsed.workMode === "hybrid" ||
+    parsed.workMode === "onsite"
+  ) {
+    return parsed.workMode;
+  }
+  return fallback ?? "onsite";
+}
+
+/**
+ * Build the create/update payload from parsed JD fields. The public JD must
+ * never be empty for a pasted/uploaded JD: fall back to the requirements
+ * text, then to the raw source text, when the parser found no description
+ * section.
+ */
+function toCreateJobPayload(
+  parsed: ParsedJobDescriptionFields & { rawJdText?: string },
+  rawFallback?: string,
+  fallbackWorkMode?: BackendWorkMode,
+): CreateJobPayload {
+  // Sent to the backend using its own Create-Job field names only:
+  // jobTitle, publicJD, minExperience, maxExperience, mandatorySkills,
+  // responsibilities, education, location, workMode, engagementType,
+  // positions. Parser-only fields (requirements, benefits, department,
+  // salary...) have no backend Job field, so requirements text is folded
+  // into publicJD instead of being sent under a name the backend rejects.
+  const jobTitle = cleanJobTitleText(parsed.jobTitle) || "Untitled";
+  const description = cleanDescriptionText(parsed.description);
+  const requirements = cleanDescriptionText(parsed.requirements);
+  const combinedDescription =
+    (description && requirements && !description.includes(requirements)
+      ? `${description}\n\n${requirements}`
+      : description || requirements) ||
+    cleanDescriptionText(parsed.rawJdText) ||
+    cleanDescriptionText(rawFallback);
+  // Title goes to jobTitle only — never repeated in publicJD, wherever
+  // it appeared in the source JD (including as the last line).
+  const publicJD = removeTitleLines(combinedDescription, jobTitle);
+
+  return {
+    jobTitle,
+    location:        cleanLocationText(parsed.location) || "TBD",
+    workMode:        mapWorkMode(parsed, rawFallback ?? parsed.rawJdText, fallbackWorkMode),
+    engagementType:  mapEmploymentType(parsed.employmentType, rawFallback ?? parsed.rawJdText),
+    minExperience:   parsed.experienceMin              ?? 0,
+    // Keep null max as 0 so "2+ years" displays as 2+ Years, not "2 Years".
+    maxExperience:   parsed.experienceMax              ?? 0,
+    mandatorySkills: parsed.skills?.length ? parsed.skills : ["TBD"],
+    publicJD,
+    responsibilities:removeTitleLines(cleanDescriptionText(parsed.responsibilities), jobTitle),
+    education:       parsed.education?.trim()          || undefined,
+    positions:       parsed.numberOfOpenings           ?? 1,
+  };
 }
 
 // ─── sub-components ─────────────────────────────────────────────────────────
@@ -201,6 +534,109 @@ function JobResultRow({ result }: { result: JobResult }) {
   );
 }
 
+// ─── parsed JD display component ────────────────────────────────────────────
+// Shows only the essentials, cleaned: job title, location, experience,
+// skills and description. No codes, departments, salary, company or other
+// metadata clutter.
+function ParsedJDDisplay({ parsed }: { parsed: ParsedJobDescriptionFields | null }) {
+  if (!parsed) return null;
+
+  const title = cleanJobTitleText(parsed.jobTitle);
+  const workMode = mapWorkMode(parsed);
+  const description = removeTitleLines(
+    cleanDescriptionText(parsed.description) ||
+      cleanDescriptionText(parsed.requirements),
+    title
+  );
+
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+      <div className="flex items-center gap-2 mb-4">
+        <svg
+          className="h-5 w-5 text-emerald-600"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
+        </svg>
+        <h3 className="text-lg font-semibold text-emerald-900">
+          AI-Parsed Job Details
+        </h3>
+      </div>
+
+      {title && (
+        <p className="mb-4 text-xl font-semibold text-slate-950">{title}</p>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {parsed.location && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Location
+            </h4>
+            <p className="mt-2 text-sm font-medium text-slate-900">
+              {parsed.location.trim()}
+            </p>
+          </div>
+        )}
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Deployment Type
+          </h4>
+          <p className="mt-2 text-sm font-medium text-slate-900">
+            {workModeLabel(workMode)}
+          </p>
+        </div>
+        {parsed.experienceMin !== null && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Experience
+            </h4>
+            <p className="mt-2 text-sm font-medium text-slate-900">
+              {parsed.experienceMin} - {parsed.experienceMax ?? "∞"} Years
+            </p>
+          </div>
+        )}
+      </div>
+
+      {parsed.skills?.length > 0 && (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Skills
+          </h4>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {parsed.skills.map((item, idx) => (
+              <span
+                key={idx}
+                className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 border border-slate-200"
+              >
+                {item}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {description && (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Description
+          </h4>
+          <p className="mt-2 text-sm font-medium text-slate-900 whitespace-pre-wrap">
+            {description}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── main component ──────────────────────────────────────────────────────────
 
 export function JobsManagementView() {
@@ -210,8 +646,11 @@ export function JobsManagementView() {
   }, []);
   const { data, isLoading, error, refetch } = useAsyncData(fetcher);
   const formRef = useRef<HTMLFormElement>(null);
+  const uploadSeqRef = useRef(0);
 
   const [rawDescription, setRawDescription] = useState("");
+  const [parsedJD, setParsedJD] = useState<ParsedJobDescriptionFields | null>(null);
+  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [editing, setEditing]       = useState<ApiJob | null>(null);
   const [feedback, setFeedback]     = useState<Feedback>(null);
   const [busy, setBusy]             = useState(false);
@@ -275,19 +714,7 @@ export function JobsManagementView() {
     setFeedback(null);
     try {
       const parsed = await parseJobDescriptionText(trimmed);
-      const payload: CreateJobPayload = {
-        jobTitle:        parsed.jobTitle?.trim()           || "Untitled",
-        location:        parsed.location?.trim()           || "TBD",
-        workMode:        "hybrid" as BackendWorkMode,
-        engagementType:  mapEmploymentType(parsed.employmentType),
-        minExperience:   parsed.experienceMin              ?? 0,
-        maxExperience:   Math.max(parsed.experienceMax ?? 0, parsed.experienceMin ?? 0),
-        mandatorySkills: parsed.skills?.length ? parsed.skills : ["TBD"],
-        publicJD:        parsed.description?.trim()        || undefined,
-        responsibilities:parsed.responsibilities?.trim()   || undefined,
-        education:       parsed.education?.trim()          || undefined,
-        positions:       parsed.numberOfOpenings           ?? 1,
-      };
+      const payload = toCreateJobPayload(parsed, trimmed, editing?.workMode);
       await updateJob(editing!._id, payload);
       setEditing(null);
       setRawDescription("");
@@ -305,6 +732,37 @@ export function JobsManagementView() {
 
   // ── multi-job create ───────────────────────────────────────────────────────
   async function createMultiple() {
+    // If file uploaded, use parsed JD directly
+    if (uploadedFile && parsedJD) {
+      setFeedback(null);
+      setBusy(true);
+      
+      const payload = toCreateJobPayload(parsedJD);
+      const title = payload.jobTitle;
+      
+      try {
+        await createJob(payload);
+        setFeedback({
+          kind: "success",
+          message: `Job "${title}" created successfully from uploaded file.`,
+        });
+        await refetch();
+        // Reset form
+        setUploadedFile(null);
+        setParsedJD(null);
+        setRawDescription("");
+      } catch (cause) {
+        setFeedback({
+          kind: "error",
+          message: cause instanceof Error ? cause.message : "Unable to create job.",
+        });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // Otherwise, process pasted text blocks
     const blocks = splitJdBlocks(rawDescription);
     if (blocks.length === 0) {
       setFeedback({ kind: "error", message: "Paste at least one job description before submitting." });
@@ -323,6 +781,7 @@ export function JobsManagementView() {
 
     let doneCount  = 0;
     let errorCount = 0;
+    const failedBlocks: string[] = [];
 
     // Process each block sequentially to avoid hammering the API
     for (let i = 0; i < blocks.length; i++) {
@@ -338,19 +797,7 @@ export function JobsManagementView() {
         const parsed = await parseJobDescriptionText(block);
         const title  = parsed.jobTitle?.trim() || `Job ${i + 1}`;
 
-        payload = {
-          jobTitle:         title,
-          location:         parsed.location?.trim()         || "TBD",
-          workMode:         "hybrid" as BackendWorkMode,
-          engagementType:   mapEmploymentType(parsed.employmentType),
-          minExperience:    parsed.experienceMin             ?? 0,
-          maxExperience:    Math.max(parsed.experienceMax ?? 0, parsed.experienceMin ?? 0),
-          mandatorySkills:  parsed.skills?.length ? parsed.skills : ["TBD"],
-          publicJD:         parsed.description?.trim()       || undefined,
-          responsibilities: parsed.responsibilities?.trim()  || undefined,
-          education:        parsed.education?.trim()         || undefined,
-          positions:        parsed.numberOfOpenings          ?? 1,
-        };
+        payload = toCreateJobPayload(parsed, block);
 
         setJobResults((prev) =>
           prev.map((r, idx) =>
@@ -365,6 +812,7 @@ export function JobsManagementView() {
           )
         );
         errorCount++;
+        failedBlocks.push(block);
         continue;
       }
 
@@ -385,6 +833,7 @@ export function JobsManagementView() {
           )
         );
         errorCount++;
+        failedBlocks.push(block);
       }
     }
 
@@ -396,8 +845,39 @@ export function JobsManagementView() {
           ? `${doneCount} job${doneCount !== 1 ? "s" : ""} created successfully.`
           : `${doneCount} created, ${errorCount} failed. See details below.`,
     });
-    setRawDescription("");
+    // Keep failed blocks in the textarea so they can be retried instead of
+    // being silently discarded.
+    setRawDescription(failedBlocks.join("\n\n---\n\n"));
     await refetch();
+  }
+
+  async function handleFileUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const seq = ++uploadSeqRef.current;
+    setUploadedFile(file);
+    setParsedJD(null);
+    setRawDescription("");
+    setJobResults([]);
+    setFeedback(null);
+    setBusy(true);
+
+    try {
+      const parsed = await parseJobDescriptionFile(file);
+      if (uploadSeqRef.current !== seq) return;
+      setParsedJD(parsed);
+    } catch (error) {
+      if (uploadSeqRef.current !== seq) return;
+      setParsedJD(null);
+      setUploadedFile(null);
+      setFeedback({
+        kind: "error",
+        message: error instanceof Error ? error.message : "Failed to parse job description",
+      });
+    } finally {
+      if (uploadSeqRef.current === seq) setBusy(false);
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -640,45 +1120,129 @@ export function JobsManagementView() {
           onSubmit={(event) => void save(event)}
           ref={formRef}
         >
-          <div>
-            <label className="block text-sm font-medium text-slate-700">
-              Job description{isMultiple ? "s" : ""}
-              <textarea
-                className={`${inputClassName} min-h-56 resize-y`}
-                disabled={busy}
-                onChange={(event) => {
-                  setRawDescription(event.target.value);
-                  setJobResults([]);
-                }}
-                placeholder={
-                  "Paste one job description here, or multiple — separate each with:\n\n---\n\nExample:\n\nJob Title: React Developer\nLocation: Bangalore\nExperience: 3-5 years\nSkills: React.js, TypeScript\n\n---\n\nJob Title: Node.js Engineer\nLocation: Remote\nExperience: 4-6 years\nSkills: Node.js, MongoDB"
-                }
-                value={rawDescription}
+          {/* File Upload Section */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Upload Job Description File
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Upload a PDF or Word document. AI will parse and format it automatically.
+            </p>
+            
+            <div className="mt-3">
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx"
+                disabled={busy || !!editing}
+                onChange={handleFileUpload}
+                className="block w-full text-sm text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed"
               />
-            </label>
+              {uploadedFile && !editing && (
+                <div className="mt-3 flex items-center justify-between rounded-lg bg-white p-3 text-sm border border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <svg
+                      className="h-5 w-5 text-blue-600"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                      />
+                    </svg>
+                    <span className="font-medium text-slate-700">{uploadedFile.name}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      uploadSeqRef.current++;
+                      setBusy(false);
+                      setUploadedFile(null);
+                      setParsedJD(null);
+                      setRawDescription("");
+                    }}
+                    className="text-xs text-rose-600 hover:text-rose-800"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
 
-            {/* Live block detection indicator */}
-            {rawDescription.trim() && !editing && (
-              <div className="mt-2 flex items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                    detectedBlocks > 1
-                      ? "bg-blue-50 text-blue-700"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {detectedBlocks > 1
-                    ? `${detectedBlocks} job descriptions detected`
-                    : "1 job description detected"}
-                </span>
-                {detectedBlocks > 1 && (
-                  <span className="text-xs text-slate-400">
-                    Separate with <code className="rounded bg-slate-100 px-1">---</code> to add more
-                  </span>
-                )}
+            {/* AI Parsing Status */}
+            {uploadedFile && !parsedJD && !editing && (
+              <div className="mt-3 flex items-center gap-2 text-xs text-blue-600">
+                <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  ></circle>
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  ></path>
+                </svg>
+                <span>AI parsing in progress...</span>
               </div>
             )}
           </div>
+
+          {/* Parsed JD Display - Show when file uploaded */}
+          {parsedJD && !editing && (
+            <ParsedJDDisplay parsed={parsedJD} />
+          )}
+
+          {/* Paste Text Section - Show when no file or editing */}
+          {(!uploadedFile || editing) && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
+                {editing ? "Update job description" : "Or paste job description text"}
+                <textarea
+                  className={`${inputClassName} min-h-56 resize-y`}
+                  disabled={busy || (parsedJD !== null)}
+                  onChange={(event) => {
+                    setRawDescription(event.target.value);
+                    setParsedJD(null);
+                    setJobResults([]);
+                  }}
+                  placeholder={
+                    "Paste one job description here, or multiple — separate each with:\n\n---\n\nExample:\n\nJob Title: React Developer\nLocation: Bangalore\nExperience: 3-5 years\nSkills: React.js, TypeScript\n\n---\n\nJob Title: Node.js Engineer\nLocation: Remote\nExperience: 4-6 years\nSkills: Node.js, MongoDB"
+                  }
+                  value={rawDescription}
+                />
+              </label>
+
+              {/* Live block detection indicator */}
+              {rawDescription.trim() && !editing && (
+                <div className="mt-2 flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      detectedBlocks > 1
+                        ? "bg-blue-50 text-blue-700"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {detectedBlocks > 1
+                      ? `${detectedBlocks} job descriptions detected`
+                      : "1 job description detected"}
+                  </span>
+                  {detectedBlocks > 1 && (
+                    <span className="text-xs text-slate-400">
+                      Separate with <code className="rounded bg-slate-100 px-1">---</code> to add more
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Per-job progress list while creating */}
           {jobResults.length > 0 && (
@@ -706,16 +1270,21 @@ export function JobsManagementView() {
             )}
             <button
               className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={busy || !rawDescription.trim()}
+              disabled={
+                busy || 
+                (!rawDescription.trim() && !parsedJD)
+              }
               type="submit"
             >
               {busy
                 ? `Processing${jobResults.length > 0 ? ` ${jobResults.filter((r) => r.status === "done" || r.status === "error").length}/${jobResults.length}` : ""}…`
                 : editing
                   ? "Save job changes"
-                  : isMultiple
-                    ? `Create ${detectedBlocks} jobs`
-                    : "Create job"}
+                  : parsedJD
+                    ? "Publish Job"
+                    : isMultiple
+                      ? `Create ${detectedBlocks} jobs`
+                      : "Create job"}
             </button>
           </div>
         </form>

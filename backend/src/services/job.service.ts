@@ -313,8 +313,74 @@ const formatExperience = (min: number, max: number): string => {
   return `${min}-${max} Years`;
 };
 
+/**
+ * Clean job description text by removing formatting artifacts and unwanted patterns
+ */
+const cleanDescription = (text: string): string => {
+  if (!text) return "";
+  
+  let cleaned = text
+    // Remove markdown bold/italic markers
+    .replace(/\*\*+/g, '')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/__+/g, '')
+    .replace(/_([^_]+)_/g, '$1')
+    // Remove leading dashes, bullets, and special markers from each line
+    .replace(/^[\s\-–—•●▪◦]+/gm, '')
+    .trim();
+  
+  // Split into lines and filter out metadata lines
+  const lines = cleaned.split(/\r?\n/);
+  const filteredLines = lines.filter(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return false;
+    
+    // Filter out budget lines
+    if (/^Budget[\s:*-]*\d+/i.test(trimmed)) return false;
+    if (/\d+[KLkl]?\s*(?:PM|LPM)\s*[+]?\s*(?:GST)?/i.test(trimmed)) return false;
+    
+    // Filter out experience lines
+    if (/^Exp(?:erience)?[\s:*-]*\d+/i.test(trimmed)) return false;
+    if (/^\d+[\s]*[\+]?\s*(?:years?|yrs)/i.test(trimmed)) return false;
+    
+    // Filter out location lines that are standalone
+    if (/^Location[\s:*-]/i.test(trimmed)) return false;
+    
+    // Filter out duration/contract lines
+    if (/^Duration[\s:*-]/i.test(trimmed)) return false;
+    if (/^Contract[\s:*-]/i.test(trimmed)) return false;
+    
+    // Filter out shift timing lines
+    if (/^Shift[\s:*-]/i.test(trimmed)) return false;
+    if (/^(?:Time|Timing)[\s:*-]/i.test(trimmed)) return false;
+    
+    // Filter out "TBD" only lines
+    if (/^TBD$/i.test(trimmed)) return false;
+
+    // Filter out greetings, sign-offs and separator lines
+    if (/^(?:good\s+(morning|afternoon|evening|day)|hello\b|hi\s+(team|there|all|everyone)|dear\s+(hiring|team|sir|madam|all)|greetings\b|hey\s+(there|team|all))/i.test(trimmed)) return false;
+    if (/^(?:thanks(?:\s+you)?|thank\s+you|regards|best\s+regards|warm\s+regards|cheers|sincerely)\b/i.test(trimmed)) return false;
+    if (/^[-=*_~]{3,}$/.test(trimmed)) return false;
+
+    // Filter out standalone role/position lines
+    if (/^(?:Role|Position|Job\s*Title|Title|Designation)[\s:*-]/i.test(trimmed)) return false;
+
+    // Filter out other metadata lines (values live in their own fields)
+    if (/^(?:Salary|CTC|Compensation|Department|Company(?:\s+Name)?|Client|Employment\s+Type|Job\s+Type|Work\s+Mode|Deployment(?:\s+Type)?|Engagement|Domain|Contract\s+Duration|Notice\s+Period|Skills?|Job\s+Code|Job\s+ID|Email|Phone|Contact)[\s:*-]/i.test(trimmed)) return false;
+
+    return true;
+  });
+  
+  return filteredLines
+    .join('\n')
+    .replace(/\s+/g, ' ')
+    .replace(/\n\s*\n\s*\n+/g, '\n\n')
+    .trim();
+};
+
 const toPublicJob = (job: IJob): PublicJob => {
-  const description = job.publicJD?.trim() ?? "";
+  const rawDescription = job.publicJD?.trim() ?? "";
+  const description = cleanDescription(rawDescription);
   const skills = [...new Set([...job.mandatorySkills, ...job.preferredSkills])];
   const requirements = [
     ...job.mandatorySkills,

@@ -87,6 +87,7 @@ const jobDescriptionExtractedFieldsBaseSchema = z.object({
   jobCode: optionalString(100),
   department: optionalString(200),
   employmentType: optionalString(100),
+  workMode: z.enum(["remote", "hybrid", "onsite"]).nullable().optional(),
   experienceMin: optionalNumber(),
   experienceMax: optionalNumber(),
   location: optionalString(300),

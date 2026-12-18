@@ -190,9 +190,16 @@ export function CareerDetailsClient({ jobId }: CareerDetailsClientProps) {
         <article className="space-y-10 rounded-3xl border border-[#DCE8ED] bg-white p-6 sm:p-10 shadow-sm">
           <section>
             <h2 className="text-xl font-bold text-[#152B38]">About the Role</h2>
-            <p className="mt-4 leading-relaxed text-[#3E5866] text-sm sm:text-base whitespace-pre-line">
-              {job.description}
-            </p>
+            <div 
+              className="mt-4 space-y-4 leading-relaxed text-[#3E5866] text-sm sm:text-base"
+              dangerouslySetInnerHTML={{ 
+                __html: job.description
+                  .split('\n')
+                  .filter(line => line.trim() !== '')
+                  .map(line => `<p>${line.replace(/\s+/g, ' ')}</p>`)
+                  .join('') 
+              }} 
+            />
           </section>
 
           {job.responsibilities.length > 0 && (
